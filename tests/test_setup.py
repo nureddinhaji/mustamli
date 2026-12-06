@@ -339,3 +339,20 @@ def test_gdbus_alone_is_enough_for_setup(monkeypatch):
     monkeypatch.setattr(setup, 'Model', lambda name: None)
     monkeypatch.setattr(setup, 'register_cinnamon', lambda command, shortcut: 0)
     assert setup.main() == 0
+
+
+@pytest.mark.parametrize(
+    ('accelerator', 'valid'),
+    [
+        ('<Control><Alt>space', True),
+        ('<Primary><Mod4>F1', True),
+        ('<ctrl><SHIFT>KP_Enter', True),
+        ('<Contrl><Alt>d', False),
+        ('<Foo>bar', False),
+        ('<Control>ع', False),
+        ('<Control><Alt>', False),
+        ('Ctrl+d', False),
+    ],
+)
+def test_shortcut_pattern_accepts_only_modifiers_cinnamon_knows(accelerator, valid):
+    assert bool(setup.SHORTCUT_PATTERN.fullmatch(accelerator)) is valid

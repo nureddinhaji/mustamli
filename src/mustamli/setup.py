@@ -15,7 +15,9 @@ TOOLS = {'arecord': 'alsa-utils', 'xclip': 'xclip', 'xdotool': 'xdotool'}
 NAME = 'مُستملي'
 DEFAULT_SHORTCUT = '<Control><Alt>space'
 EXAMPLE = "mustamli setup --shortcut '<Control><Alt>d'"
-SHORTCUT_PATTERN = re.compile(r'(<\w+>)+\w+')
+# Cinnamon skips a modifier it does not know, so a typo such as <Contrl> would bind a different, shorter key.
+MODIFIER = r'(?i:primary|control|ctrl|ctl|shift|shft|alt|meta|super|hyper|mod[1-5])'
+SHORTCUT_PATTERN = re.compile(rf'(<{MODIFIER}>)+[A-Za-z0-9_]+')
 KEYBINDINGS = 'org.cinnamon.desktop.keybindings'
 CUSTOM_SCHEMA = f'{KEYBINDINGS}.custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings/{{}}/'
 # Cinnamon's own settings app toggles this entry in custom-list to force a reload; it is not a shortcut.
