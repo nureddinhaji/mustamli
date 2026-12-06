@@ -4,7 +4,16 @@ import pytest
 
 from mustamli import setup
 from mustamli.gvariant import list_literal, literal, parse
-from mustamli.setup import CUSTOM_SCHEMA, KEYBINDINGS, find_conflict, free_slot, normalize, register_cinnamon
+from mustamli.setup import (
+    CUSTOM_SCHEMA,
+    KEYBINDINGS,
+    current_binding,
+    find_conflict,
+    free_slot,
+    is_ours,
+    normalize,
+    register_cinnamon,
+)
 
 COMMAND = shlex.join(['/home/user/my tools/python', '-m', 'mustamli', 'toggle'])
 
@@ -79,11 +88,146 @@ def test_register_keeps_the_dummy_entry():
 
 def test_register_twice_is_a_no_op(capsys):
     run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', COMMAND, ['<Control><Alt>space'])}, SYSTEM)
-    assert register_cinnamon(COMMAND, '<Control><Alt>d', run) == 0
+    assert register_cinnamon(COMMAND, None, run) == 0
     assert run.writes == []
-    out = capsys.readouterr().out
-    assert '<Control><Alt>space' in out
-    assert 'Custom Shortcuts' in out
+    assert capsys.readouterr().out == 'Shortcut: <Control><Alt>space\n'
+
+
+OLD_COMMAND = shlex.join(['/usr/bin/python3', '-m', 'mustamli', 'toggle'])
+
+
+@pytest.mark.parametrize(
+    ('custom_list', 'touched'),
+    [(['custom0'], ['custom0', '__dummy__']), (['__dummy__', 'custom0'], ['custom0'])],
+)
+def test_change_moves_the_key_then_touches_the_list(custom_list, touched, capsys):
+    run = FakeGsettings(custom_list, {'custom0': ('مُستملي', COMMAND, ['<Control><Alt>space'])}, SYSTEM)
+    assert register_cinnamon(COMMAND, '<Control><Alt>d', run) == 0
+    slot = CUSTOM_SCHEMA.format('custom0')
+    assert run.writes == [(slot, 'binding'), (KEYBINDINGS, 'custom-list')]
+    assert run.get(slot, 'binding') == ['<Control><Alt>d']
+    assert run.get(KEYBINDINGS, 'custom-list') == touched
+    assert capsys.readouterr().out == 'Shortcut: <Control><Alt>d\n'
+
+
+def test_entry_from_an_older_install_gets_the_current_command():
+    run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', OLD_COMMAND, ['<Control><Alt>space'])}, SYSTEM)
+    assert register_cinnamon(COMMAND, None, run) == 0
+    slot = CUSTOM_SCHEMA.format('custom0')
+    assert run.writes == [(slot, 'command'), (KEYBINDINGS, 'custom-list')]
+    assert run.get(slot, 'command') == COMMAND
+    assert run.get(slot, 'binding') == ['<Control><Alt>space']
+
+
+def test_setting_the_same_key_only_reloads_the_list():
+    run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', COMMAND, ['<Control><Alt>space'])}, SYSTEM)
+    assert register_cinnamon(COMMAND, '<Control><Alt>space', run) == 0
+    assert run.writes == [(KEYBINDINGS, 'custom-list')]
+
+
+def test_setup_with_a_key_updates_key_and_command_with_one_reload(capsys):
+    run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', OLD_COMMAND, ['<Control><Alt>space'])}, SYSTEM)
+    assert register_cinnamon(COMMAND, '<Control><Alt>d', run) == 0
+    slot = CUSTOM_SCHEMA.format('custom0')
+    assert run.writes == [(slot, 'binding'), (slot, 'command'), (KEYBINDINGS, 'custom-list')]
+    assert f'The shortcut now runs: {COMMAND}' in capsys.readouterr().out
+
+
+def test_shortcut_command_keeps_the_python_the_entry_runs(monkeypatch):
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
+    run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', OLD_COMMAND, ['<Control><Alt>space'])}, SYSTEM)
+    assert setup.shortcut('<Control><Alt>d', run) == 0
+    assert run.get(CUSTOM_SCHEMA.format('custom0'), 'command') == OLD_COMMAND
+    assert current_binding(run) == ['<Control><Alt>d']
+
+
+def test_key_of_a_second_mustamli_entry_is_not_a_conflict():
+    custom = {
+        'custom0': ('a', '/x/python -m mustamli toggle', ['<Control><Alt>j']),
+        'custom1': ('b', '/y/python -m mustamli toggle', ['<Control><Alt>k']),
+    }
+    run = FakeGsettings(['custom0', 'custom1'], custom, SYSTEM)
+    assert register_cinnamon(None, '<Control><Alt>k', run) == 0
+    assert run.get(CUSTOM_SCHEMA.format('custom0'), 'binding') == ['<Control><Alt>k']
+
+
+def test_setting_our_own_key_again_is_not_a_conflict():
+    run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', COMMAND, ['<Primary><Alt>space'])}, SYSTEM)
+    assert register_cinnamon(COMMAND, '<Control><Alt>space', run) == 0
+    assert run.get(CUSTOM_SCHEMA.format('custom0'), 'binding') == ['<Control><Alt>space']
+
+
+def test_change_to_a_key_used_elsewhere_writes_nothing(capsys):
+    custom = {
+        'custom0': ('مُستملي', COMMAND, ['<Control><Alt>space']),
+        'custom1': ('other', '/bin/true', ['<Super>t']),
+    }
+    run = FakeGsettings(['custom0', 'custom1'], custom, SYSTEM)
+    assert register_cinnamon(COMMAND, '<Super>T', run) == 1
+    assert run.writes == []
+    assert 'already used by other' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ('command', 'ours'),
+    [
+        (COMMAND, True),
+        (OLD_COMMAND, True),
+        ('/home/user/.local/bin/mustamli toggle', True),
+        ('env LANG=C /x/python -m mustamli toggle', True),
+        ('mustamli toggle', True),
+        ('/opt/notmustamli toggle', False),
+        ("bash -c 'mustamli toggle'", False),
+        ('/x/python -m mustamli toggle --extra', False),
+        ("/x/python -m 'mustamli toggle", False),
+        ('/x/imla.sh', False),
+    ],
+)
+def test_is_ours(command, ours):
+    assert is_ours(command) is ours
+
+
+def test_current_binding():
+    run = FakeGsettings(['custom0'], {'custom0': ('other', '/bin/true', ['<Super>t'])}, SYSTEM)
+    assert current_binding(run) is None
+    run = FakeGsettings(['__dummy__', 'custom3'], {'custom3': ('مُستملي', OLD_COMMAND, [])}, SYSTEM)
+    assert current_binding(run) == []
+
+
+@pytest.mark.parametrize(
+    ('accelerator', 'code', 'out'),
+    [(None, 0, 'no key set\n'), ('<Control><Alt>d', 0, 'Shortcut: <Control><Alt>d\n'), ('Ctrl+d', 1, '')],
+)
+def test_shortcut_command_on_cinnamon(monkeypatch, capsys, accelerator, code, out):
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
+    run = FakeGsettings(['custom0'], {'custom0': ('مُستملي', setup.toggle_command(), [])}, SYSTEM)
+    assert setup.shortcut(accelerator, run) == code
+    assert capsys.readouterr().out == out
+
+
+def test_shortcut_command_without_an_entry_adds_one(monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
+    run = FakeGsettings([], {}, SYSTEM)
+    assert setup.shortcut(None, run) == 0
+    assert capsys.readouterr().out == 'not set\n'
+    assert setup.shortcut('<Control><Alt>d', run) == 0
+    assert current_binding(run) == ['<Control><Alt>d']
+
+
+def test_shortcut_command_elsewhere_prints_the_manual_way(monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'GNOME')
+    assert setup.shortcut('<Control><Alt>d', lambda *args: pytest.fail('must not touch gsettings')) == 1
+    assert setup.toggle_command() in capsys.readouterr().out
+
+
+def test_shortcut_command_reports_gsettings_errors(monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
+
+    def failing(*args):
+        raise setup.subprocess.CalledProcessError(1, ['gsettings'])
+
+    assert setup.shortcut(None, failing) == 1
+    assert 'mustamli: could not change the shortcut' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -100,7 +244,7 @@ def test_register_refuses_a_taken_shortcut(shortcut, owner, capsys):
     assert run.writes == []
     err = capsys.readouterr().err
     assert owner in err
-    assert "--shortcut '<Control><Alt>d'" in err
+    assert "mustamli shortcut '<Control><Alt>d'" in err
 
 
 def test_malformed_shortcut_is_rejected(monkeypatch, capsys):

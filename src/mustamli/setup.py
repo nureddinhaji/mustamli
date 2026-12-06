@@ -72,21 +72,50 @@ def system_bindings(run):
                 yield f'{schema_name} {key}', parse(value)
 
 
-def register_cinnamon(command, shortcut, run=gsettings):
-    custom_list = parse(run('get', KEYBINDINGS, 'custom-list'))
-    entries = custom_entries(custom_list, run)
-    for entry in entries.values():
-        if entry['command'] == command:
-            print(f'The shortcut is already registered: {", ".join(entry["binding"]) or "no key set"}')
-            if shortcut:
-                print('To change it, open System Settings > Keyboard > Shortcuts > Custom Shortcuts.')
-            return 0
-    shortcut = shortcut or DEFAULT_SHORTCUT
-    custom = [(entry['name'] or slot, entry['binding']) for slot, entry in entries.items()]
+def is_ours(command):
+    # A shortcut added by an older install or by hand points at another python, or at the mustamli script itself.
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return words[-3:] == ['-m', 'mustamli', 'toggle'] or (
+        len(words) == 2 and os.path.basename(words[0]) == 'mustamli' and words[1] == 'toggle'
+    )
+
+
+def our_slot(entries):
+    return next((slot for slot, entry in entries.items() if is_ours(entry['command'])), None)
+
+
+def touch_custom_list(custom_list, run):
+    # Cinnamon re-reads a slot's command and binding only when custom-list changes; its settings app does the same.
+    if DUMMY_ENTRY in custom_list:
+        touched = [slot for slot in custom_list if slot != DUMMY_ENTRY]
+    else:
+        touched = [*custom_list, DUMMY_ENTRY]
+    run('set', KEYBINDINGS, 'custom-list', list_literal(touched))
+
+
+def refuse_conflict(shortcut, entries, run):
+    # Our own entries never conflict: setting our key again only refreshes it, and a second copy runs the same command.
+    custom = [
+        (entry['name'] or slot, entry['binding']) for slot, entry in entries.items() if not is_ours(entry['command'])
+    ]
     owner = find_conflict(shortcut, [*custom, *system_bindings(run)])
     if owner:
         print(f'{shortcut} is already used by {owner}. Choose another shortcut, for example:', file=sys.stderr)
-        print(f'  {EXAMPLE}', file=sys.stderr)
+        print("  mustamli shortcut '<Control><Alt>d'", file=sys.stderr)
+    return owner is not None
+
+
+def current_binding(run=gsettings):
+    entries = custom_entries(parse(run('get', KEYBINDINGS, 'custom-list')), run)
+    slot = our_slot(entries)
+    return None if slot is None else entries[slot]['binding']
+
+
+def add_slot(command, shortcut, custom_list, entries, run):
+    if refuse_conflict(shortcut, entries, run):
         return 1
     slot = free_slot(custom_list)
     schema = CUSTOM_SCHEMA.format(slot)
@@ -97,6 +126,60 @@ def register_cinnamon(command, shortcut, run=gsettings):
     run('set', KEYBINDINGS, 'custom-list', list_literal([*custom_list, slot]))
     print(f'Shortcut added: press {shortcut} to start dictation, and again to stop and paste.')
     return 0
+
+
+def update_slot(command, shortcut, slot, custom_list, entries, run):
+    if shortcut and refuse_conflict(shortcut, entries, run):
+        return 1
+    schema = CUSTOM_SCHEMA.format(slot)
+    if shortcut and entries[slot]['binding'] != [shortcut]:
+        run('set', schema, 'binding', list_literal([shortcut]))
+    command_changed = command is not None and entries[slot]['command'] != command
+    if command_changed:
+        run('set', schema, 'command', literal(command))
+        print(f'The shortcut now runs: {command}')
+    # Also when nothing changed, so asking for the same key again repairs a reload that failed earlier.
+    if shortcut or command_changed:
+        touch_custom_list(custom_list, run)
+    binding = [shortcut] if shortcut else entries[slot]['binding']
+    print(f'Shortcut: {", ".join(binding) or "no key set"}')
+    return 0
+
+
+def register_cinnamon(command, shortcut, run=gsettings):
+    # command None keeps whatever python the existing entry runs.
+    custom_list = parse(run('get', KEYBINDINGS, 'custom-list'))
+    entries = custom_entries(custom_list, run)
+    slot = our_slot(entries)
+    if slot is None:
+        return add_slot(command or toggle_command(), shortcut or DEFAULT_SHORTCUT, custom_list, entries, run)
+    return update_slot(command, shortcut, slot, custom_list, entries, run)
+
+
+def toggle_command():
+    return shlex.join([sys.executable, '-m', 'mustamli', 'toggle'])
+
+
+def is_cinnamon():
+    return 'Cinnamon' in os.environ.get('XDG_CURRENT_DESKTOP', '')
+
+
+def shortcut(accelerator=None, run=gsettings):
+    if not is_cinnamon():
+        print_manual_shortcut(toggle_command())
+        return 1
+    try:
+        if accelerator is None:
+            binding = current_binding(run)
+            print('not set' if binding is None else ', '.join(binding) or 'no key set')
+            return 0
+        if not SHORTCUT_PATTERN.fullmatch(accelerator):
+            print(f'mustamli: invalid shortcut {accelerator!r}. Example: <Control><Alt>d', file=sys.stderr)
+            return 1
+        return register_cinnamon(None, accelerator, run)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f'mustamli: could not change the shortcut: {error}', file=sys.stderr)
+        return 1
 
 
 def print_manual_shortcut(command):
@@ -131,8 +214,8 @@ def main(shortcut=None):
         print('Check the internet connection and run mustamli setup again.', file=sys.stderr)
         return 1
     print('The Arabic model is ready.')
-    command = shlex.join([sys.executable, '-m', 'mustamli', 'toggle'])
-    if 'Cinnamon' not in os.environ.get('XDG_CURRENT_DESKTOP', ''):
+    command = toggle_command()
+    if not is_cinnamon():
         print_manual_shortcut(command)
         return 0
     try:

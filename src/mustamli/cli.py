@@ -122,6 +122,8 @@ def build_parser():
     commands.add_parser('stop', help='stop the background daemon')
     commands.add_parser('config', help='create the settings file if needed, show its path and check it')
     commands.add_parser('devices', help='list the microphones that can be set in the settings file')
+    shortcut_parser = commands.add_parser('shortcut', help='show the dictation shortcut, or change it (Cinnamon)')
+    shortcut_parser.add_argument('accelerator', nargs='?', metavar='ACCEL', help="new shortcut, e.g. '<Control><Alt>d'")
     # Without help= the command is left out of --help; help=argparse.SUPPRESS would print '==SUPPRESS=='.
     commands.add_parser('daemon')
     return parser
@@ -138,6 +140,10 @@ def main(argv=None):
         from .setup import main as run_setup
 
         return run_setup(args.shortcut)
+    if args.command == 'shortcut':
+        from .setup import shortcut
+
+        return shortcut(args.accelerator)
     try:
         if args.command == 'toggle':
             return toggle()
