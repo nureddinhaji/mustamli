@@ -6,10 +6,12 @@ from platformdirs import user_config_path
 
 SECTIONS = {
     'recording': {'max_seconds': int},
+    'output': {'mode': str},
     'text': {'arabic_digits': bool, 'replacements': dict},
 }
 RANGES = {'max_seconds': (10, 1200)}
-TYPE_NAMES = {int: 'a whole number', bool: 'true or false', dict: 'a table'}
+CHOICES = {'mode': ('paste', 'clipboard')}
+TYPE_NAMES = {int: 'a whole number', str: 'text in quotes', bool: 'true or false', dict: 'a table'}
 # Section headers stay uncommented, so uncommenting one setting is enough to change it.
 TEMPLATE = """\
 ## mustamli settings. To change a setting, remove the "# " at the start of its line.
@@ -17,6 +19,9 @@ TEMPLATE = """\
 
 [recording]
 # max_seconds = 300        # stop by itself after this many seconds, 10 to 1200
+
+[output]
+# mode = "paste"             # "paste" at the cursor, or "clipboard" to only copy the text
 
 [text]
 # arabic_digits = false    # write 1452 as ١٤٥٢ and 3.5 as ٣٫٥
@@ -30,6 +35,7 @@ TEMPLATE = """\
 @dataclass(frozen=True)
 class Config:
     max_seconds: int = 300
+    mode: str = 'paste'
     arabic_digits: bool = False
     replacements: tuple[tuple[str, str], ...] = ()
 
@@ -73,6 +79,9 @@ def read_section(name, section, table, values):
             low, high = RANGES[key]
             if not low <= value <= high:
                 raise ConfigError(f'{name}: [{section}] {key} must be from {low} to {high}')
+        if key in CHOICES and value not in CHOICES[key]:
+            choices = ' or '.join(f'"{choice}"' for choice in CHOICES[key])
+            raise ConfigError(f'{name}: [{section}] {key} must be {choices}')
         values[key] = value
 
 

@@ -26,7 +26,7 @@ def active_window_is_terminal():
     return bool(active) and active in terminals
 
 
-def paste(text):
+def copy(text):
     # xclip forks a child that serves the clipboard; captured pipes would block run() until it exits.
     subprocess.run(
         ['xclip', '-selection', 'clipboard'],
@@ -35,6 +35,13 @@ def paste(text):
         stderr=subprocess.DEVNULL,
         check=True,
     )
+
+
+def deliver(text, settings):
+    if settings.mode == 'clipboard':
+        copy(text)
+        return
+    copy(text)
     # The shortcut's own keys may still be held when the paste fires.
     time.sleep(0.15)
     keys = 'ctrl+shift+v' if active_window_is_terminal() else 'ctrl+v'

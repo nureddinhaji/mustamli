@@ -66,14 +66,14 @@ class Clock:
         return self.now
 
 
-def make_daemon(tmp_path, model=None, recorder=None, load_config=Config):
+def make_daemon(tmp_path, model=None, recorder=None, load_config=Config, deliver=None):
     pasted = []
     clock = Clock()
     instance = Daemon(
         model or FakeModel(),
         recorder or FakeRecorder(),
         FakeNotifier(),
-        pasted.append,
+        deliver or (lambda text, settings: pasted.append(text)),
         tmp_path / 'r.wav',
         clock,
         load_config,
@@ -368,3 +368,23 @@ def test_dictated_space_alone_is_pasted(tmp_path):
     instance.handle('toggle')
     instance.tick()
     assert pasted == [' ']
+
+
+def dictate(instance):
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+
+
+def test_clipboard_mode_says_copied(tmp_path):
+    delivered = []
+    settings = Config(mode='clipboard')
+    instance, _, _ = make_daemon(
+        tmp_path,
+        FakeModel(text='نص'),
+        load_config=lambda: settings,
+        deliver=lambda text, given: delivered.append((text, given)),
+    )
+    dictate(instance)
+    assert delivered == [('نص', settings)]
+    assert instance.notifier.shown[-1] == (notify.COPIED_TITLE, 'نص', 3000)

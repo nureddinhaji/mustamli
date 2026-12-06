@@ -11,7 +11,7 @@ from tinyasr import Model
 
 from . import config, notify
 from .notify import Notifier
-from .output import paste
+from .output import deliver
 from .paths import runtime_dir
 from .recorder import Recorder
 from .text import process
@@ -21,11 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 class Daemon:
-    def __init__(self, model, recorder, notifier, paste, recording_path, clock=time.monotonic, load_config=config.load):
+    def __init__(
+        self, model, recorder, notifier, deliver, recording_path, clock=time.monotonic, load_config=config.load
+    ):
         self.model = model
         self.recorder = recorder
         self.notifier = notifier
-        self.paste = paste
+        self.deliver = deliver
         self.recording_path = recording_path
         self.clock = clock
         self.load_config = load_config
@@ -95,11 +97,15 @@ class Daemon:
         text = process(text, self.settings)
         # The model's text is stripped, so text of only spaces or new lines comes from the user's replacements.
         if text:
-            self.paste(text)
-            # Otherwise a text of only new lines would show as an empty notification.
-            self.notifier.show(notify.DONE_TITLE, text if text.strip() else text.replace('\n', '↵'), 3000)
+            self.output(text, self.settings)
         else:
             self.notifier.show(*notify.NOTHING_HEARD)
+
+    def output(self, text, settings):
+        self.deliver(text, settings)
+        title = notify.COPIED_TITLE if settings.mode == 'clipboard' else notify.DONE_TITLE
+        # Otherwise a text of only new lines would show as an empty notification.
+        self.notifier.show(title, text if text.strip() else text.replace('\n', '↵'), 3000)
 
     def guarded(self, action, *args):
         # One failed recording must not take the daemon down.
@@ -180,7 +186,7 @@ def main():
         listener.settimeout(0.5)
         logger.info('listening on %s', socket_path)
         try:
-            Daemon(model, recorder, notifier, paste, recording_path).serve(listener)
+            Daemon(model, recorder, notifier, deliver, recording_path).serve(listener)
         finally:
             recorder.stop()
             recording_path.unlink(missing_ok=True)

@@ -42,6 +42,11 @@ def test_replacement_phrase_spaces_are_normalized(tmp_path):
     assert load(path).replacements == (('سطر جديد', '\n'),)
 
 
+def test_output_settings_are_read(tmp_path):
+    path = write(tmp_path, '[output]\nmode = "clipboard"\n')
+    assert load(path) == Config(mode='clipboard')
+
+
 def test_text_settings_are_read_in_order(tmp_path):
     text = '[text]\narabic_digits = true\n[text.replacements]\n"ب" = "ج"\n"أ" = "ب"\n'
     assert load(write(tmp_path, text)) == Config(arabic_digits=True, replacements=(('ب', 'ج'), ('أ', 'ب')))
@@ -66,6 +71,8 @@ def test_text_settings_are_read_in_order(tmp_path):
         ('recording = 5\n', r'\[recording\] must be a section header, not a value'),
         ('[[recording]]\n', r'\[recording\] must be a section header, not a value'),
         ('[recording\n', r'config\.toml: .*line 1'),
+        ('[output]\nmode = "type"\n', r'\[output\] mode must be "paste" or "clipboard"'),
+        ('[output]\nmode = 1\n', r'\[output\] mode must be text in quotes'),
         ('[text]\narabic_digits = 1\n', r'\[text\] arabic_digits must be true or false'),
         ('[text]\nreplacements = "x"\n', r'\[text\] replacements must be a table'),
         ('[text.replacements]\n" " = "x"\n', r'\[text.replacements\] has an empty phrase'),

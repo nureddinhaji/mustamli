@@ -1,8 +1,10 @@
 import re
+import subprocess
 
 import pytest
 
 from mustamli import output
+from mustamli.config import Config
 from mustamli.output import TERMINAL_PATTERN, active_window_is_terminal
 
 
@@ -42,11 +44,36 @@ def test_no_active_window_is_not_a_terminal(tmp_path, monkeypatch):
     assert not active_window_is_terminal()
 
 
-@pytest.mark.parametrize(('is_terminal', 'keys'), [(True, 'ctrl+shift+v'), (False, 'ctrl+v')])
-def test_paste_uses_the_terminal_shortcut_only_in_terminals(monkeypatch, is_terminal, keys):
-    calls = []
-    monkeypatch.setattr(output.subprocess, 'run', lambda args, **kwargs: calls.append(args))
+class FakeXclip:
+    def __init__(self, clipboard):
+        self.clipboard = clipboard
+        self.steps = []
+
+    def __call__(self, args, **kwargs):
+        if args[0] == 'xdotool':
+            self.steps.append(' '.join(args))
+        else:
+            self.steps.append('copy')
+            self.clipboard = kwargs['input']
+        return subprocess.CompletedProcess(args, 0, b'', b'')
+
+
+def run_deliver(monkeypatch, fake, settings, is_terminal=False):
+    monkeypatch.setattr(output.subprocess, 'run', fake)
     monkeypatch.setattr(output.time, 'sleep', lambda seconds: None)
     monkeypatch.setattr(output, 'active_window_is_terminal', lambda: is_terminal)
-    output.paste('نص')
-    assert calls == [['xclip', '-selection', 'clipboard'], ['xdotool', 'key', '--clearmodifiers', keys]]
+    output.deliver('نص', settings)
+    return fake.steps
+
+
+@pytest.mark.parametrize(('is_terminal', 'keys'), [(True, 'ctrl+shift+v'), (False, 'ctrl+v')])
+def test_paste_uses_the_terminal_shortcut_only_in_terminals(monkeypatch, is_terminal, keys):
+    fake = FakeXclip(b'old')
+    assert run_deliver(monkeypatch, fake, Config(), is_terminal) == ['copy', f'xdotool key --clearmodifiers {keys}']
+    assert fake.clipboard == 'نص'.encode()
+
+
+def test_clipboard_mode_only_copies(monkeypatch):
+    fake = FakeXclip(b'old')
+    assert run_deliver(monkeypatch, fake, Config(mode='clipboard')) == ['copy']
+    assert fake.clipboard == 'نص'.encode()

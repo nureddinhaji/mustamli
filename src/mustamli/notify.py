@@ -10,6 +10,7 @@ NOTHING_HEARD = ('لم يُلتقط كلام', 'جرّب مرة أخرى', 3000)
 CANCELLED = ('أُلغي التسجيل', 'لم يُلصق شيء', 3000)
 MISSING_MODEL = ('النموذج غير موجود', 'شغّل: mustamli setup', 5000)
 DONE_TITLE = '✓ تم'
+COPIED_TITLE = '✓ نُسخ، الصقه بـ Ctrl+V'
 ERROR_TITLE = 'خطأ في الإملاء'
 NOT_STARTED_TITLE = 'تعذّر تشغيل مُستملي'
 
