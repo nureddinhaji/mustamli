@@ -149,6 +149,39 @@ def test_toggle_reports_a_failed_command(monkeypatch, runtime):
     assert code == 1
 
 
+def test_start_asks_the_daemon_for_its_status(monkeypatch, runtime, capsys):
+    asked = []
+    monkeypatch.setattr(cli, 'send_or_spawn', lambda command: asked.append(command) or 0)
+    assert cli.main(['start']) == 0
+    assert asked == ['status']
+
+
+def test_spawned_daemon_is_probed_with_the_command_itself(monkeypatch, runtime):
+    sent = []
+    replies = iter([None, None, 'idle'])
+    monkeypatch.setattr(cli, 'send', lambda command: sent.append(command) or next(replies))
+    spawned = []
+    clock = Clock()
+    code = cli.send_or_spawn('status', lambda: spawned.append(True) or FakeProcess(), clock, clock.sleep)
+    assert (code, sent, spawned) == (0, ['status', 'status', 'status'], [True])
+
+
+def test_autostart_command_turns_it_on_and_off(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setattr(cli.sys, 'executable', '/usr/bin/python3')
+    for argv in ([], ['on'], [], ['off'], []):
+        assert cli.main(['autostart', *argv]) == 0
+    assert capsys.readouterr().out == 'off\non\non\noff\noff\n'
+    assert not (tmp_path / 'autostart' / 'mustamli.desktop').exists()
+
+
+def test_autostart_on_reports_an_unsafe_path(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setattr(cli.sys, 'executable', '/home/my user/python')
+    assert cli.main(['autostart', 'on']) == 1
+    assert 'spaces or symbols' in capsys.readouterr().err
+
+
 def test_control_reports_a_failed_command(monkeypatch, runtime):
     monkeypatch.setattr(cli, 'send', lambda command: 'error')
     assert cli.main(['cancel']) == 1

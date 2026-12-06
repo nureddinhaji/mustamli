@@ -45,14 +45,15 @@ def report(reply):
     return 1 if reply == 'error' else 0
 
 
-def toggle(spawn=start_daemon, clock=time.monotonic, sleep=time.sleep):
-    reply = send('toggle')
+def send_or_spawn(command, spawn=start_daemon, clock=time.monotonic, sleep=time.sleep):
+    reply = send(command)
     if reply is not None:
         return report(reply)
     process = spawn()
     deadline = clock() + START_TIMEOUT
     while clock() < deadline:
-        reply = send('toggle')
+        # The command's own reply proves the daemon is up, at no extra round trip.
+        reply = send(command)
         if reply is not None:
             return report(reply)
         # Exit code 0 means another daemon won the lock (a double press), so keep waiting for it.
@@ -67,6 +68,10 @@ def toggle(spawn=start_daemon, clock=time.monotonic, sleep=time.sleep):
     Notifier().show(notify.NOT_STARTED_TITLE, message, 5000)
     print(f'the daemon did not start in time; {message}', file=sys.stderr)
     return 1
+
+
+def toggle(spawn=start_daemon, clock=time.monotonic, sleep=time.sleep):
+    return send_or_spawn('toggle', spawn, clock, sleep)
 
 
 def control(command):
@@ -88,6 +93,21 @@ def show_config():
         print(f'mustamli: {error}', file=sys.stderr)
         return 1
     print('valid')
+    return 0
+
+
+def show_autostart(state):
+    from . import autostart
+
+    if state == 'on':
+        try:
+            autostart.enable(sys.executable)
+        except ValueError as error:
+            print(f'mustamli: {error}', file=sys.stderr)
+            return 1
+    elif state == 'off':
+        autostart.disable()
+    print('on' if autostart.is_enabled() else 'off')
     return 0
 
 
@@ -119,7 +139,12 @@ def build_parser():
     commands.add_parser('cancel', help='stop dictation without pasting')
     commands.add_parser('last', help='paste (or copy, in clipboard mode) the last dictated text again')
     commands.add_parser('status', help='show whether dictation is recording')
+    commands.add_parser('start', help='start the background daemon, so the first dictation needs no wait')
     commands.add_parser('stop', help='stop the background daemon')
+    autostart_parser = commands.add_parser(
+        'autostart', help='show whether the daemon starts at login, or turn it on/off'
+    )
+    autostart_parser.add_argument('state', nargs='?', choices=('on', 'off'))
     commands.add_parser('config', help='create the settings file if needed, show its path and check it')
     commands.add_parser('devices', help='list the microphones that can be set in the settings file')
     shortcut_parser = commands.add_parser('shortcut', help='show the dictation shortcut, or change it (Cinnamon)')
@@ -147,6 +172,10 @@ def main(argv=None):
     try:
         if args.command == 'toggle':
             return toggle()
+        if args.command == 'start':
+            return send_or_spawn('status')
+        if args.command == 'autostart':
+            return show_autostart(args.state)
         if args.command == 'config':
             return show_config()
         if args.command == 'devices':
