@@ -66,7 +66,7 @@ class Clock:
         return self.now
 
 
-def make_daemon(tmp_path, model=None, recorder=None, load_config=Config, deliver=None):
+def make_daemon(tmp_path, model=None, recorder=None, load_config=Config, deliver=None, play_tone=None):
     pasted = []
     clock = Clock()
     instance = Daemon(
@@ -77,6 +77,7 @@ def make_daemon(tmp_path, model=None, recorder=None, load_config=Config, deliver
         tmp_path / 'r.wav',
         clock,
         load_config,
+        play_tone or (lambda name, wait=True: None),
     )
     return instance, pasted, clock
 
@@ -284,6 +285,27 @@ def test_losing_the_lock_exits_before_loading_the_model(monkeypatch, short_dir):
     assert daemon.main() == 0
 
 
+def test_daemon_writes_the_tones_and_plays_them_from_its_folder(monkeypatch, short_dir):
+    monkeypatch.setenv('XDG_RUNTIME_DIR', short_dir)
+    played, created = [], {}
+
+    class FakeDaemon:
+        def __init__(self, *args, play_tone):
+            created['play_tone'] = play_tone
+
+        def serve(self, listener):
+            created['play_tone']('start')
+
+    monkeypatch.setattr(daemon, 'Model', lambda *args, **kwargs: None)
+    monkeypatch.setattr(daemon, 'Daemon', FakeDaemon)
+    monkeypatch.setattr(daemon.sounds, 'play', lambda *args, **kwargs: played.append(args))
+    monkeypatch.setattr(daemon.signal, 'signal', lambda *args: None)
+    assert daemon.main() == 0
+    folder = daemon.runtime_dir()
+    assert {path.name for path in folder.glob('*.wav')} == {'start.wav', 'stop.wav'}
+    assert played == [(folder, 'start')]
+
+
 def test_command_from_a_client_that_left_is_dropped(tmp_path, short_dir):
     instance, _, _ = make_daemon(tmp_path)
     path = f'{short_dir}/s'
@@ -329,6 +351,90 @@ def test_settings_are_read_at_each_recording_start(tmp_path):
     assert recorder.started_with == [60, 20]
     assert pasted == ['نص', 'نص']
     assert titles(instance).count(notify.AUTO_STOPPED[0]) == 2
+
+
+class LoggingRecorder(FakeRecorder):
+    def __init__(self, events):
+        super().__init__()
+        self.events = events
+
+    def start(self, path, max_seconds):
+        self.events.append('record')
+        super().start(path, max_seconds)
+
+    def stop(self):
+        if self.running:
+            self.events.append('stop recording')
+        return super().stop()
+
+
+class LoggingModel(FakeModel):
+    def __init__(self, events):
+        super().__init__(text='نص')
+        self.events = events
+
+    def transcribe(self, path, *, language=None):
+        self.events.append('transcribe')
+        return super().transcribe(path, language=language)
+
+
+def sounding_daemon(tmp_path, sounds=True):
+    events = []
+    instance, _, clock = make_daemon(
+        tmp_path,
+        LoggingModel(events),
+        LoggingRecorder(events),
+        lambda: Config(sounds=sounds),
+        play_tone=lambda name, wait=True: events.append(f'{name} tone' + ('' if wait else ', not waited')),
+    )
+    return instance, events, clock
+
+
+def test_tones_frame_the_recording_and_stay_out_of_it(tmp_path):
+    instance, events, _ = sounding_daemon(tmp_path)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert events == ['start tone', 'record', 'stop recording', 'stop tone, not waited', 'transcribe']
+
+
+def test_auto_stop_plays_the_stop_tone_and_cancel_plays_none(tmp_path):
+    instance, events, clock = sounding_daemon(tmp_path)
+    instance.handle('toggle')
+    clock.now += Config().max_seconds
+    instance.tick()
+    assert events[-2:] == ['stop tone, not waited', 'transcribe']
+    instance.handle('toggle')
+    instance.handle('cancel')
+    assert events[-2:] == ['record', 'stop recording']
+
+
+def test_stop_tone_follows_the_settings_the_recording_started_with(tmp_path):
+    events = []
+    settings = iter([Config(sounds=True), Config()])
+    instance, _, _ = make_daemon(
+        tmp_path,
+        LoggingModel(events),
+        LoggingRecorder(events),
+        lambda: next(settings),
+        play_tone=lambda name, wait=True: events.append(f'{name} tone' + ('' if wait else ', not waited')),
+    )
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert events.count('stop tone, not waited') == 1
+    assert events[-3:] == ['record', 'stop recording', 'transcribe']
+
+
+def test_no_tones_unless_turned_on(tmp_path):
+    instance, events, _ = sounding_daemon(tmp_path, sounds=False)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert events == ['record', 'stop recording', 'transcribe']
 
 
 def test_text_settings_are_applied_before_pasting(tmp_path):

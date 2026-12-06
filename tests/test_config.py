@@ -42,6 +42,10 @@ def test_replacement_phrase_spaces_are_normalized(tmp_path):
     assert load(path).replacements == (('سطر جديد', '\n'),)
 
 
+def test_sounds_setting_is_read(tmp_path):
+    assert load(write(tmp_path, '[recording]\nsounds = true\n')) == Config(sounds=True)
+
+
 def test_output_settings_are_read(tmp_path):
     path = write(tmp_path, '[output]\nmode = "clipboard"\nrestore_clipboard = true\n')
     assert load(path) == Config(mode='clipboard', restore_clipboard=True)
@@ -60,6 +64,7 @@ def test_text_settings_are_read_in_order(tmp_path):
         ('[recording]\nmax_seconds = true\n', 'max_seconds must be a whole number'),
         ('[recording]\nmax_seconds = 60.0\n', 'max_seconds must be a whole number'),
         ('[recording]\nmax_seconds = "60"\n', 'max_seconds must be a whole number'),
+        ('[recording]\nsounds = "on"\n', r'\[recording\] sounds must be true or false'),
         (
             '[recording]\nmax_second = 60\n',
             r'unknown setting "max_second" in \[recording\]; did you mean "max_seconds"\?',

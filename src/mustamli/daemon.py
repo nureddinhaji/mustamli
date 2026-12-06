@@ -1,5 +1,6 @@
 import contextlib
 import fcntl
+import functools
 import logging
 import os
 import signal
@@ -9,7 +10,7 @@ import time
 
 from tinyasr import Model
 
-from . import config, notify
+from . import config, notify, sounds
 from .notify import Notifier
 from .output import deliver
 from .paths import runtime_dir
@@ -22,7 +23,15 @@ logger = logging.getLogger(__name__)
 
 class Daemon:
     def __init__(
-        self, model, recorder, notifier, deliver, recording_path, clock=time.monotonic, load_config=config.load
+        self,
+        model,
+        recorder,
+        notifier,
+        deliver,
+        recording_path,
+        clock=time.monotonic,
+        load_config=config.load,
+        play_tone=lambda name, wait=True: None,
     ):
         self.model = model
         self.recorder = recorder
@@ -31,6 +40,7 @@ class Daemon:
         self.recording_path = recording_path
         self.clock = clock
         self.load_config = load_config
+        self.play_tone = play_tone
         self.settings = config.Config()
         self.recording = False
         self.started_at = 0.0
@@ -46,6 +56,9 @@ class Daemon:
                 self.finish_requested = True
                 return 'transcribing'
             settings = self.load_config()
+            # Played before arecord starts, so the tone never ends up in the recording.
+            if settings.sounds:
+                self.play_tone('start')
             self.recorder.start(self.recording_path, settings.max_seconds)
             self.settings = settings
             self.recording = True
@@ -101,6 +114,9 @@ class Daemon:
         self.finish_requested = False
         self.recorder.stop()
         self.notifier.show(*notice)
+        if self.settings.sounds:
+            # Not waited for: the recording has ended, and waiting would only delay the text.
+            self.play_tone('stop', wait=False)
         try:
             try:
                 text = self.model.transcribe(self.recording_path, language='ar').text.strip()
@@ -195,6 +211,7 @@ def main():
     socket_path = directory / 'daemon.sock'
     recording_path = directory / 'recording.wav'
     recorder = Recorder()
+    sounds.write_tones(directory)
     socket_path.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(socket_path))
@@ -203,7 +220,8 @@ def main():
         listener.settimeout(0.5)
         logger.info('listening on %s', socket_path)
         try:
-            Daemon(model, recorder, notifier, deliver, recording_path).serve(listener)
+            play_tone = functools.partial(sounds.play, directory)
+            Daemon(model, recorder, notifier, deliver, recording_path, play_tone=play_tone).serve(listener)
         finally:
             recorder.stop()
             recording_path.unlink(missing_ok=True)
