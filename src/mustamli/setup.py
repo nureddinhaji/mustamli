@@ -121,7 +121,9 @@ def refuse_conflict(shortcut, entries, run):
     ]
     owner = find_conflict(shortcut, [*custom, *system_bindings(run)])
     if owner:
-        print(f'{shortcut} is already used by {owner}. Choose another shortcut, for example:', file=sys.stderr)
+        print(
+            f'mustamli: {shortcut} is already used by {owner}. Choose another shortcut, for example:', file=sys.stderr
+        )
         print("  mustamli shortcut '<Control><Alt>d'", file=sys.stderr)
     return owner is not None
 
@@ -227,15 +229,15 @@ def print_manual_shortcut(command):
 def main(shortcut=None):
     session = os.environ.get('XDG_SESSION_TYPE', '')
     if session != 'x11':
-        print(f'mustamli supports X11 sessions only; this session is "{session or "unknown"}".', file=sys.stderr)
+        print(f'mustamli: only X11 sessions are supported; this session is "{session or "unknown"}".', file=sys.stderr)
         return 1
     if shortcut is not None and not SHORTCUT_PATTERN.fullmatch(shortcut):
-        print(f'Invalid shortcut {shortcut!r}. Example:', file=sys.stderr)
+        print(f'mustamli: invalid shortcut {shortcut!r}. Example:', file=sys.stderr)
         print(f'  {EXAMPLE}', file=sys.stderr)
         return 1
     missing = [tool for tool in TOOLS if shutil.which(tool) is None]
     if missing:
-        print(f'Missing commands: {", ".join(missing)}', file=sys.stderr)
+        print(f'mustamli: missing commands: {", ".join(missing)}', file=sys.stderr)
         print(f'On Debian, Ubuntu or Linux Mint: sudo apt install {" ".join(TOOLS[tool] for tool in missing)}')
         print('On other distributions, install the packages that provide these commands.')
         return 1
@@ -247,7 +249,7 @@ def main(shortcut=None):
     try:
         Model('ar')
     except OSError as error:
-        print(f'Could not get the model: {error}', file=sys.stderr)
+        print(f'mustamli: could not get the model: {error}', file=sys.stderr)
         print('Check the internet connection and run mustamli setup again.', file=sys.stderr)
         return 1
     print('The Arabic model is ready.')
@@ -258,6 +260,6 @@ def main(shortcut=None):
     try:
         return register_cinnamon(command, shortcut)
     except (OSError, ValueError, GsettingsError) as error:
-        print(f'Could not add the shortcut automatically: {error}', file=sys.stderr)
+        print(f'mustamli: could not add the shortcut automatically: {error}', file=sys.stderr)
         print_manual_shortcut(command)
         return 1

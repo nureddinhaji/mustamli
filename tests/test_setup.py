@@ -282,7 +282,7 @@ def test_register_refuses_a_taken_shortcut(shortcut, owner, capsys):
 def test_malformed_shortcut_is_rejected(monkeypatch, capsys):
     monkeypatch.setenv('XDG_SESSION_TYPE', 'x11')
     assert setup.main('Control+Alt+d') == 1
-    assert 'Invalid shortcut' in capsys.readouterr().err
+    assert 'mustamli: invalid shortcut' in capsys.readouterr().err
 
 
 def test_wayland_is_rejected(monkeypatch):

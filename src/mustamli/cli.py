@@ -62,12 +62,12 @@ def send_or_spawn(command, spawn=start_daemon, clock=time.monotonic, sleep=time.
         if code not in (None, 0):
             if code != MISSING_MODEL_EXIT:
                 Notifier().show(notify.NOT_STARTED_TITLE, f'see {log_file()}', 5000)
-            print(f'the daemon failed to start; see {log_file()}', file=sys.stderr)
+            print(f'mustamli: the daemon failed to start; see {log_file()}', file=sys.stderr)
             return 1
         sleep(0.1)
     message = f'see {log_file()}'
     Notifier().show(notify.NOT_STARTED_TITLE, message, 5000)
-    print(f'the daemon did not start in time; {message}', file=sys.stderr)
+    print(f'mustamli: the daemon did not start in time; {message}', file=sys.stderr)
     return 1
 
 

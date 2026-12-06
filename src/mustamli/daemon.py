@@ -200,7 +200,7 @@ def main():
     directory = runtime_dir()
     lock = acquire_lock(directory / 'daemon.lock')
     if lock is None:
-        print('already running', file=sys.stderr)
+        print('mustamli: the daemon is already running', file=sys.stderr)
         return 0
     notifier = Notifier()
     try:
