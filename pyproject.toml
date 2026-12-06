@@ -8,11 +8,33 @@ requires-python = '>=3.12'
 license = 'GPL-3.0-or-later'
 license-files = ['LICENSE']
 dependencies = ['tinyasr>=0.1.0,<0.2', 'platformdirs>=4,<5']
+keywords = [
+    'arabic',
+    'dictation',
+    'voice-typing',
+    'speech-to-text',
+    'speech-recognition',
+    'asr',
+    'offline',
+    'linux',
+    'x11',
+    'tinyasr',
+]
 classifiers = [
+    'Development Status :: 4 - Beta',
+    'Environment :: Console',
     'Environment :: X11 Applications',
+    'Intended Audience :: End Users/Desktop',
     'Natural Language :: Arabic',
     'Operating System :: POSIX :: Linux',
+    'Programming Language :: Python :: 3',
+    'Programming Language :: Python :: 3 :: Only',
+    'Programming Language :: Python :: 3.12',
+    'Programming Language :: Python :: 3.13',
+    'Programming Language :: Python :: 3.14',
+    'Topic :: Desktop Environment',
     'Topic :: Multimedia :: Sound/Audio :: Speech',
+    'Topic :: Utilities',
 ]
 
 [project.urls]

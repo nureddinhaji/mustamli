@@ -2,7 +2,7 @@
 
 [العربية](https://github.com/nureddinhaji/mustamli/blob/main/README.ar.md)
 
-Offline Arabic voice dictation for the Linux desktop. Press a shortcut, speak, press it again: what you said is typed where your cursor is, in any application.
+Offline Arabic voice dictation (speech-to-text, voice typing) for the Linux desktop. Press a shortcut, speak, press it again: what you said is typed where your cursor is, in any application.
 
 *Mustamli* (مُستملي) is the classical name for the student who asks a teacher to dictate and writes down what is dictated.
 
