@@ -1,0 +1,290 @@
+import os
+import socket
+import tempfile
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from mustamli import daemon, notify
+from mustamli.daemon import MAX_RECORDING, Daemon, acquire_lock
+
+
+class FakeRecorder:
+    def __init__(self, start_error=None):
+        self.start_error = start_error
+        self.running = False
+        self.stop_message = ''
+
+    def start(self, path):
+        if self.start_error:
+            raise self.start_error
+        path.write_bytes(b'RIFF')
+        self.running = True
+
+    def stop(self):
+        self.running = False
+        return self.stop_message
+
+    def is_running(self):
+        return self.running
+
+
+class FakeNotifier:
+    def __init__(self):
+        self.shown = []
+        self.errors = []
+
+    def show(self, title, body, timeout_ms=0):
+        self.shown.append((title, body, timeout_ms))
+
+    def error(self, error):
+        self.errors.append(error)
+
+
+class FakeModel:
+    def __init__(self, text='', error=None):
+        self.text = text
+        self.error = error
+        self.calls = []
+
+    def transcribe(self, path, *, language=None):
+        self.calls.append((path.exists(), language))
+        if self.error:
+            raise self.error
+        return SimpleNamespace(text=self.text)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def make_daemon(tmp_path, model=None, recorder=None):
+    pasted = []
+    clock = Clock()
+    instance = Daemon(
+        model or FakeModel(), recorder or FakeRecorder(), FakeNotifier(), pasted.append, tmp_path / 'r.wav', clock
+    )
+    return instance, pasted, clock
+
+
+def titles(instance):
+    return [title for title, _, _ in instance.notifier.shown]
+
+
+def test_toggle_records_then_transcribes_and_pastes(tmp_path):
+    model = FakeModel(text='  السلام عليكم ')
+    instance, pasted, _ = make_daemon(tmp_path, model)
+    assert instance.handle('toggle') == 'recording'
+    assert instance.handle('status') == 'recording'
+    assert instance.handle('toggle') == 'transcribing'
+    assert model.calls == []
+    instance.tick()
+    assert model.calls == [(True, 'ar')]
+    assert pasted == ['السلام عليكم']
+    assert titles(instance) == [notify.RECORDING[0], notify.TRANSCRIBING[0], notify.DONE_TITLE]
+    assert instance.notifier.shown[-1][1:] == ('السلام عليكم', 3000)
+    assert not instance.recording_path.exists()
+    assert instance.handle('status') == 'idle'
+
+
+def test_empty_text_is_not_pasted(tmp_path):
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='   '))
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert pasted == []
+    assert titles(instance)[-1] == notify.NOTHING_HEARD[0]
+
+
+def test_undecodable_recording_counts_as_nothing_heard(tmp_path):
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(error=ValueError('corrupt audio packet')))
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert pasted == []
+    assert titles(instance)[-1] == notify.NOTHING_HEARD[0]
+    assert not instance.recording_path.exists()
+
+
+def test_transcription_failure_is_reported_and_daemon_recovers(tmp_path):
+    instance, _, _ = make_daemon(tmp_path, FakeModel(error=RuntimeError('boom')))
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.guarded(instance.tick)
+    assert [str(error) for error in instance.notifier.errors] == ['boom']
+    assert not instance.recording_path.exists()
+    assert instance.handle('status') == 'idle'
+    assert instance.handle('toggle') == 'recording'
+
+
+def test_failed_start_replies_error_and_stays_idle(tmp_path):
+    instance, _, _ = make_daemon(tmp_path, recorder=FakeRecorder(start_error=RuntimeError('no microphone')))
+    assert instance.guarded(instance.handle, 'toggle') is None
+    assert [str(error) for error in instance.notifier.errors] == ['no microphone']
+    assert instance.handle('status') == 'idle'
+
+
+def test_recorder_death_is_reported(tmp_path):
+    recorder = FakeRecorder()
+    instance, pasted, _ = make_daemon(tmp_path, recorder=recorder)
+    instance.handle('toggle')
+    recorder.running = False
+    recorder.stop_message = 'device busy'
+    instance.tick()
+    assert [str(error) for error in instance.notifier.errors] == ['device busy']
+    assert not instance.recording_path.exists()
+    assert instance.handle('status') == 'idle'
+    assert pasted == []
+
+
+def test_recorder_death_without_message(tmp_path):
+    recorder = FakeRecorder()
+    instance, _, _ = make_daemon(tmp_path, recorder=recorder)
+    instance.handle('toggle')
+    recorder.running = False
+    instance.tick()
+    assert [str(error) for error in instance.notifier.errors] == ['arecord stopped']
+
+
+def test_cancel_discards_the_recording(tmp_path):
+    model = FakeModel(text='x')
+    instance, pasted, _ = make_daemon(tmp_path, model)
+    assert instance.handle('cancel') == 'idle'
+    instance.handle('toggle')
+    assert instance.handle('cancel') == 'cancelled'
+    instance.tick()
+    assert model.calls == []
+    assert pasted == []
+    assert not instance.recording_path.exists()
+    assert titles(instance)[-1] == notify.CANCELLED[0]
+
+
+def test_cancel_after_stop_request_skips_transcription(tmp_path):
+    model = FakeModel(text='x')
+    instance, pasted, _ = make_daemon(tmp_path, model)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.handle('cancel')
+    instance.tick()
+    assert model.calls == []
+    assert pasted == []
+
+
+def test_auto_stop_after_max_recording(tmp_path):
+    instance, pasted, clock = make_daemon(tmp_path, FakeModel(text='نص'))
+    instance.handle('toggle')
+    clock.now += MAX_RECORDING - 1
+    instance.tick()
+    assert instance.handle('status') == 'recording'
+    clock.now += 1
+    instance.tick()
+    assert instance.handle('status') == 'idle'
+    assert titles(instance) == [notify.RECORDING[0], notify.AUTO_STOPPED[0], notify.DONE_TITLE]
+    assert pasted == ['نص']
+
+
+def test_stop_discards_without_notifying(tmp_path):
+    instance, _, _ = make_daemon(tmp_path)
+    instance.handle('toggle')
+    shown = len(instance.notifier.shown)
+    assert instance.handle('stop') == 'stopping'
+    assert instance.stopping
+    assert len(instance.notifier.shown) == shown
+    assert not instance.recording_path.exists()
+
+
+def test_unknown_command(tmp_path):
+    instance, _, _ = make_daemon(tmp_path)
+    assert instance.handle('dance') == 'unknown command'
+
+
+@pytest.fixture
+def short_dir():
+    # A Unix socket path must fit in 107 bytes; pytest's tmp_path can be longer.
+    with tempfile.TemporaryDirectory(prefix='mt') as path:
+        yield path
+
+
+def ask(path, payload):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(5)
+        client.connect(path)
+        client.sendall(payload)
+        return client.makefile('r').readline().strip()
+
+
+def test_serve_answers_commands_and_survives_bad_clients(tmp_path, short_dir):
+    instance, _, _ = make_daemon(tmp_path)
+    path = f'{short_dir}/s'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(path)
+        listener.listen()
+        listener.settimeout(0.5)
+        thread = threading.Thread(target=instance.serve, args=(listener,))
+        thread.start()
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as silent:
+                silent.connect(path)
+                assert ask(path, b'\xff\xfe\n') == 'unknown command'
+            assert ask(path, b'status\n') == 'idle'
+            assert ask(path, b'stop\n') == 'stopping'
+        finally:
+            instance.stopping = True
+            thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
+def test_lock_is_exclusive(short_dir):
+    first = acquire_lock(f'{short_dir}/lock')
+    assert first is not None
+    assert acquire_lock(f'{short_dir}/lock') is None
+    os.close(first)
+    second = acquire_lock(f'{short_dir}/lock')
+    assert second is not None
+    os.close(second)
+
+
+def test_missing_model_notifies_and_exits(monkeypatch, short_dir):
+    monkeypatch.setenv('XDG_RUNTIME_DIR', short_dir)
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError('ar: missing')
+
+    shown = []
+    monkeypatch.setattr(daemon, 'Model', missing)
+    monkeypatch.setattr(daemon.Notifier, 'show', lambda self, *args: shown.append(args))
+    monkeypatch.setattr(daemon.signal, 'signal', lambda *args: None)
+    assert daemon.main() == daemon.MISSING_MODEL_EXIT
+    assert shown == [notify.MISSING_MODEL]
+
+
+def test_losing_the_lock_exits_before_loading_the_model(monkeypatch, short_dir):
+    monkeypatch.setenv('XDG_RUNTIME_DIR', short_dir)
+
+    def model(*args, **kwargs):
+        raise AssertionError('the model must not load without the lock')
+
+    monkeypatch.setattr(daemon, 'Model', model)
+    monkeypatch.setattr(daemon, 'acquire_lock', lambda path: None)
+    monkeypatch.setattr(daemon.signal, 'signal', lambda *args: None)
+    assert daemon.main() == 0
+
+
+def test_command_from_a_client_that_left_is_dropped(tmp_path, short_dir):
+    instance, _, _ = make_daemon(tmp_path)
+    path = f'{short_dir}/s'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(path)
+        listener.listen()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.connect(path)
+            client.sendall(b'toggle\n')
+        connection, _ = listener.accept()
+        instance.respond(connection)
+    assert instance.handle('status') == 'idle'
+    assert instance.recorder.running is False
