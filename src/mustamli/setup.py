@@ -32,12 +32,20 @@ MODIFIER_ALIASES = {
 }
 
 
+GSETTINGS_TIMEOUT = 5
+
+
 class GsettingsError(Exception):
     pass
 
 
 def gsettings(*args):
-    result = subprocess.run(['gsettings', *args], capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(
+            ['gsettings', *args], capture_output=True, text=True, check=False, timeout=GSETTINGS_TIMEOUT
+        )
+    except subprocess.TimeoutExpired:
+        raise GsettingsError('gsettings did not answer; is the desktop session running?') from None
     if result.returncode:
         # CalledProcessError would hide gsettings' own message, such as a missing schema.
         raise GsettingsError(f'gsettings failed: {result.stderr.strip() or f"exit code {result.returncode}"}')

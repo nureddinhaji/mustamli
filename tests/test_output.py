@@ -145,3 +145,23 @@ def test_gtk_plain_text_is_restored(monkeypatch):
     fake = FakeXclip(b'old', targets=targets)
     monkeypatch.setattr(output.subprocess, 'run', fake)
     assert output.read_clipboard() == 'old'
+
+
+def test_stuck_xdotool_gives_up(tmp_path, monkeypatch):
+    fake = tmp_path / 'xdotool'
+    fake.write_text('#!/bin/sh\nexec sleep 30\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
+    monkeypatch.setattr(output, 'COMMAND_TIMEOUT', 0.2)
+    with pytest.raises(subprocess.TimeoutExpired):
+        active_window_is_terminal()
+
+
+def test_stuck_xclip_gives_up(tmp_path, monkeypatch):
+    fake = tmp_path / 'xclip'
+    fake.write_text('#!/bin/sh\nexec sleep 30\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
+    monkeypatch.setattr(output, 'COMMAND_TIMEOUT', 0.2)
+    with pytest.raises(subprocess.TimeoutExpired):
+        output.copy('نص')

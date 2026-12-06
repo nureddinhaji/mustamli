@@ -365,3 +365,13 @@ def test_gsettings_failure_carries_its_own_message(tmp_path, monkeypatch):
     monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
     with pytest.raises(setup.GsettingsError, match='gsettings failed: No such schema “org.cinnamon”'):
         setup.gsettings('get', 'org.cinnamon', 'x')
+
+
+def test_stuck_gsettings_gives_up(tmp_path, monkeypatch):
+    fake = tmp_path / 'gsettings'
+    fake.write_text('#!/bin/sh\nexec sleep 30\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
+    monkeypatch.setattr(setup, 'GSETTINGS_TIMEOUT', 0.2)
+    with pytest.raises(setup.GsettingsError, match='did not answer'):
+        setup.gsettings('get', 'org.cinnamon', 'x')

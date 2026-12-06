@@ -13,6 +13,8 @@ TERMINAL_CLASSES = {
     'org.wezfurlong.wezterm',
 }
 RESTORE_DELAY = 0.5
+# A stuck X client must not freeze the daemon; the timeout turns into an error notification.
+COMMAND_TIMEOUT = 5
 # What GTK and Qt offer for plain text; any other target means richer content.
 PLAIN_TEXT_TARGETS = {
     'TARGETS',
@@ -33,9 +35,15 @@ TERMINAL_PATTERN = '^(' + '|'.join(sorted(TERMINAL_CLASSES)) + ')$'
 
 
 def active_window_is_terminal():
-    active = subprocess.run(['xdotool', 'getactivewindow'], check=False, capture_output=True, text=True).stdout.strip()
+    active = subprocess.run(
+        ['xdotool', 'getactivewindow'], check=False, capture_output=True, text=True, timeout=COMMAND_TIMEOUT
+    ).stdout.strip()
     terminals = subprocess.run(
-        ['xdotool', 'search', '--class', TERMINAL_PATTERN], check=False, capture_output=True, text=True
+        ['xdotool', 'search', '--class', TERMINAL_PATTERN],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=COMMAND_TIMEOUT,
     ).stdout.split()
     return bool(active) and active in terminals
 
@@ -48,6 +56,7 @@ def copy(text):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=True,
+        timeout=COMMAND_TIMEOUT,
     )
 
 
@@ -77,7 +86,7 @@ def deliver(text, settings):
     # The shortcut's own keys may still be held when the paste fires.
     time.sleep(0.15)
     keys = 'ctrl+shift+v' if active_window_is_terminal() else 'ctrl+v'
-    subprocess.run(['xdotool', 'key', '--clearmodifiers', keys], check=True)
+    subprocess.run(['xdotool', 'key', '--clearmodifiers', keys], check=True, timeout=COMMAND_TIMEOUT)
     if previous is not None:
         # Give the app time to read our text, then restore only if nothing new was copied meanwhile.
         time.sleep(RESTORE_DELAY)
