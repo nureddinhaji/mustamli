@@ -93,9 +93,11 @@ class Daemon:
         finally:
             self.recording_path.unlink(missing_ok=True)
         text = process(text, self.settings)
+        # The model's text is stripped, so text of only spaces or new lines comes from the user's replacements.
         if text:
             self.paste(text)
-            self.notifier.show(notify.DONE_TITLE, text, 3000)
+            # Otherwise a text of only new lines would show as an empty notification.
+            self.notifier.show(notify.DONE_TITLE, text if text.strip() else text.replace('\n', '↵'), 3000)
         else:
             self.notifier.show(*notify.NOTHING_HEARD)
 

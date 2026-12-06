@@ -22,10 +22,9 @@ def test_written_template_loads_as_defaults(tmp_path):
     assert load(path) == Config()
 
 
-def test_uncommented_template_matches_the_defaults(tmp_path):
+def test_uncommented_template_matches_the_defaults_plus_the_example(tmp_path):
     uncommented = re.sub(r'^# ', '', TEMPLATE, flags=re.MULTILINE)
-    assert uncommented != TEMPLATE
-    assert load(write(tmp_path, uncommented)) == Config()
+    assert load(write(tmp_path, uncommented)) == Config(replacements=(('سطر جديد', '\n'),))
 
 
 def test_template_is_never_overwritten(tmp_path):
@@ -38,8 +37,14 @@ def test_setting_is_read(tmp_path):
     assert load(write(tmp_path, '[recording]\nmax_seconds = 1200\n')) == Config(max_seconds=1200)
 
 
-def test_arabic_digits_setting_is_read(tmp_path):
-    assert load(write(tmp_path, '[text]\narabic_digits = true\n')) == Config(arabic_digits=True)
+def test_replacement_phrase_spaces_are_normalized(tmp_path):
+    path = write(tmp_path, '[text.replacements]\n" سطر  جديد " = "\\n"\n')
+    assert load(path).replacements == (('سطر جديد', '\n'),)
+
+
+def test_text_settings_are_read_in_order(tmp_path):
+    text = '[text]\narabic_digits = true\n[text.replacements]\n"ب" = "ج"\n"أ" = "ب"\n'
+    assert load(write(tmp_path, text)) == Config(arabic_digits=True, replacements=(('ب', 'ج'), ('أ', 'ب')))
 
 
 @pytest.mark.parametrize(
@@ -62,6 +67,10 @@ def test_arabic_digits_setting_is_read(tmp_path):
         ('[[recording]]\n', r'\[recording\] must be a section header, not a value'),
         ('[recording\n', r'config\.toml: .*line 1'),
         ('[text]\narabic_digits = 1\n', r'\[text\] arabic_digits must be true or false'),
+        ('[text]\nreplacements = "x"\n', r'\[text\] replacements must be a table'),
+        ('[text.replacements]\n" " = "x"\n', r'\[text.replacements\] has an empty phrase'),
+        ('[text.replacements]\n"x" = 1\n', r'\[text.replacements\] "x" must be text in quotes'),
+        ('[text.replacements.x]\n', r'\[text.replacements\] "x" must be text in quotes'),
     ],
 )
 def test_invalid_settings_name_the_problem(tmp_path, text, message):

@@ -332,10 +332,39 @@ def test_settings_are_read_at_each_recording_start(tmp_path):
 
 
 def test_text_settings_are_applied_before_pasting(tmp_path):
-    settings = Config(arabic_digits=True)
-    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='عندي 3 كتب'), load_config=lambda: settings)
+    settings = Config(arabic_digits=True, replacements=(('سطر جديد', '\n'),))
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='عندي 3 كتب سطر جديد'), load_config=lambda: settings)
     instance.handle('toggle')
     instance.handle('toggle')
     instance.tick()
-    assert pasted == ['عندي ٣ كتب']
-    assert instance.notifier.shown[-1][:2] == (notify.DONE_TITLE, 'عندي ٣ كتب')
+    assert pasted == ['عندي ٣ كتب\n']
+    assert instance.notifier.shown[-1][:2] == (notify.DONE_TITLE, 'عندي ٣ كتب\n')
+
+
+def test_text_emptied_by_replacements_counts_as_nothing_heard(tmp_path):
+    settings = Config(replacements=(('ممم', ''),))
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='ممم'), load_config=lambda: settings)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert pasted == []
+    assert titles(instance)[-1] == notify.NOTHING_HEARD[0]
+
+
+def test_dictated_new_line_alone_is_pasted(tmp_path):
+    settings = Config(replacements=(('سطر جديد', '\n'),))
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='سطر جديد'), load_config=lambda: settings)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert pasted == ['\n']
+    assert instance.notifier.shown[-1][:2] == (notify.DONE_TITLE, '↵')
+
+
+def test_dictated_space_alone_is_pasted(tmp_path):
+    settings = Config(replacements=(('مسافة', ' '),))
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='مسافة'), load_config=lambda: settings)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert pasted == [' ']

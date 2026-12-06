@@ -6,10 +6,10 @@ from platformdirs import user_config_path
 
 SECTIONS = {
     'recording': {'max_seconds': int},
-    'text': {'arabic_digits': bool},
+    'text': {'arabic_digits': bool, 'replacements': dict},
 }
 RANGES = {'max_seconds': (10, 1200)}
-TYPE_NAMES = {int: 'a whole number', bool: 'true or false'}
+TYPE_NAMES = {int: 'a whole number', bool: 'true or false', dict: 'a table'}
 # Section headers stay uncommented, so uncommenting one setting is enough to change it.
 TEMPLATE = """\
 ## mustamli settings. To change a setting, remove the "# " at the start of its line.
@@ -20,6 +20,10 @@ TEMPLATE = """\
 
 [text]
 # arabic_digits = false    # write 1452 as ١٤٥٢ and 3.5 as ٣٫٥
+
+## Replace a spoken phrase with other text, in this order. "\\n" starts a new line.
+[text.replacements]
+# "سطر جديد" = "\\n"
 """
 
 
@@ -27,6 +31,7 @@ TEMPLATE = """\
 class Config:
     max_seconds: int = 300
     arabic_digits: bool = False
+    replacements: tuple[tuple[str, str], ...] = ()
 
 
 class ConfigError(ValueError):
@@ -71,6 +76,16 @@ def read_section(name, section, table, values):
         values[key] = value
 
 
+def read_replacements(name, table):
+    for phrase, replacement in table.items():
+        if not phrase.strip():
+            raise ConfigError(f'{name}: [text.replacements] has an empty phrase')
+        if type(replacement) is not str:
+            raise ConfigError(f'{name}: [text.replacements] "{phrase}" must be text in quotes')
+    # The model separates words by single spaces, so a stray or double space would never match.
+    return tuple((' '.join(phrase.split()), replacement) for phrase, replacement in table.items())
+
+
 def load(path=None):
     path = path or config_path()
     try:
@@ -91,4 +106,6 @@ def load(path=None):
         if section not in SECTIONS:
             raise ConfigError(f'{path.name}: unknown section [{section}]{suggestion(section, SECTIONS)}')
         read_section(path.name, section, table, values)
+    if 'replacements' in values:
+        values['replacements'] = read_replacements(path.name, values['replacements'])
     return Config(**values)
