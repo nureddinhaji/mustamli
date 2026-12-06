@@ -6,7 +6,7 @@ from platformdirs import user_config_path
 
 SECTIONS = {
     'recording': {'max_seconds': int},
-    'output': {'mode': str},
+    'output': {'mode': str, 'restore_clipboard': bool},
     'text': {'arabic_digits': bool, 'replacements': dict},
 }
 RANGES = {'max_seconds': (10, 1200)}
@@ -22,6 +22,7 @@ TEMPLATE = """\
 
 [output]
 # mode = "paste"             # "paste" at the cursor, or "clipboard" to only copy the text
+# restore_clipboard = false  # after pasting, put back the text the clipboard held before
 
 [text]
 # arabic_digits = false    # write 1452 as ١٤٥٢ and 3.5 as ٣٫٥
@@ -36,6 +37,7 @@ TEMPLATE = """\
 class Config:
     max_seconds: int = 300
     mode: str = 'paste'
+    restore_clipboard: bool = False
     arabic_digits: bool = False
     replacements: tuple[tuple[str, str], ...] = ()
 
