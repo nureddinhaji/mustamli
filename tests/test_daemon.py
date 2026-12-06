@@ -376,6 +376,63 @@ def dictate(instance):
     instance.tick()
 
 
+def test_last_before_any_text_is_empty(tmp_path):
+    instance, pasted, _ = make_daemon(tmp_path)
+    assert instance.handle('last') == 'empty'
+    instance.tick()
+    assert pasted == []
+
+
+def test_last_pastes_the_same_text_after_replying(tmp_path):
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='نص'))
+    dictate(instance)
+    assert instance.handle('last') == 'pasting'
+    assert pasted == ['نص']
+    instance.tick()
+    assert pasted == ['نص', 'نص']
+    assert instance.notifier.shown[-1] == (notify.DONE_TITLE, 'نص', 3000)
+    instance.tick()
+    assert pasted == ['نص', 'نص']
+
+
+def test_last_while_recording_is_refused(tmp_path):
+    instance, _, _ = make_daemon(tmp_path, FakeModel(text='نص'))
+    dictate(instance)
+    instance.handle('toggle')
+    assert instance.handle('last') == 'recording'
+    instance.handle('toggle')
+    assert instance.handle('last') == 'recording'
+
+
+def test_failed_last_is_reported_once(tmp_path):
+    calls = []
+
+    def failing(text, settings):
+        calls.append(text)
+        if len(calls) > 1:
+            raise RuntimeError('xdotool failed')
+
+    instance, _, _ = make_daemon(tmp_path, FakeModel(text='نص'), deliver=failing)
+    dictate(instance)
+    instance.handle('last')
+    instance.guarded(instance.tick)
+    instance.guarded(instance.tick)
+    assert calls == ['نص', 'نص']
+    assert [str(error) for error in instance.notifier.errors] == ['xdotool failed']
+
+
+def test_text_survives_a_failed_paste_for_last(tmp_path):
+    def failing(text, settings):
+        raise RuntimeError('xdotool failed')
+
+    instance, _, _ = make_daemon(tmp_path, FakeModel(text='نص'), deliver=failing)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.guarded(instance.tick)
+    assert instance.last_text == 'نص'
+    assert instance.handle('last') == 'pasting'
+
+
 def test_clipboard_mode_says_copied(tmp_path):
     delivered = []
     settings = Config(mode='clipboard')
@@ -388,3 +445,35 @@ def test_clipboard_mode_says_copied(tmp_path):
     dictate(instance)
     assert delivered == [('نص', settings)]
     assert instance.notifier.shown[-1] == (notify.COPIED_TITLE, 'نص', 3000)
+    assert instance.handle('last') == 'copying'
+    instance.tick()
+    assert delivered[-1] == ('نص', settings)
+    assert instance.notifier.shown[-1][0] == notify.COPIED_TITLE
+
+
+def test_last_reads_the_settings_again(tmp_path):
+    settings = iter([Config(), Config(mode='clipboard')])
+    delivered = []
+    instance, _, _ = make_daemon(
+        tmp_path,
+        FakeModel(text='نص'),
+        load_config=lambda: next(settings),
+        deliver=lambda text, given: delivered.append(given.mode),
+    )
+    dictate(instance)
+    instance.handle('last')
+    instance.tick()
+    assert delivered == ['paste', 'clipboard']
+
+
+def test_last_with_broken_settings_replies_error(tmp_path):
+    def broken():
+        raise ConfigError('config.toml: bad')
+
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='نص'))
+    dictate(instance)
+    instance.load_config = broken
+    assert instance.guarded(instance.handle, 'last') is None
+    instance.tick()
+    assert pasted == ['نص']
+    assert [str(error) for error in instance.notifier.errors] == ['config.toml: bad']

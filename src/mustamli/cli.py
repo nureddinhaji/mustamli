@@ -100,6 +100,7 @@ def build_parser():
     setup_parser.add_argument('--shortcut', metavar='ACCEL', help="shortcut to register, e.g. '<Control><Alt>d'")
     commands.add_parser('toggle', help='start dictation, or stop it and paste the text')
     commands.add_parser('cancel', help='stop dictation without pasting')
+    commands.add_parser('last', help='paste (or copy, in clipboard mode) the last dictated text again')
     commands.add_parser('status', help='show whether dictation is recording')
     commands.add_parser('stop', help='stop the background daemon')
     commands.add_parser('config', help='create the settings file if needed, show its path and check it')

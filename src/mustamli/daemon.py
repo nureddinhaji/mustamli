@@ -36,6 +36,9 @@ class Daemon:
         self.started_at = 0.0
         self.finish_requested = False
         self.stopping = False
+        # Kept in memory only, so the dictated text never reaches the disk.
+        self.last_text = ''
+        self.redeliver_settings = None
 
     def handle(self, command):
         if command == 'toggle':
@@ -55,6 +58,14 @@ class Daemon:
             self.discard()
             self.notifier.show(*notify.CANCELLED)
             return 'cancelled'
+        if command == 'last':
+            if self.recording:
+                return 'recording'
+            if not self.last_text:
+                return 'empty'
+            # Read here, so a broken settings file is reported to the command instead of only in a notification.
+            self.redeliver_settings = self.load_config()
+            return 'copying' if self.redeliver_settings.mode == 'clipboard' else 'pasting'
         if command == 'status':
             return 'recording' if self.recording else 'idle'
         if command == 'stop':
@@ -72,6 +83,10 @@ class Daemon:
         return error
 
     def tick(self):
+        if self.redeliver_settings is not None:
+            # Cleared first: a failing paste would otherwise be retried and reported on every tick.
+            settings, self.redeliver_settings = self.redeliver_settings, None
+            self.output(self.last_text, settings)
         if not self.recording:
             return
         if self.finish_requested:
@@ -97,6 +112,8 @@ class Daemon:
         text = process(text, self.settings)
         # The model's text is stripped, so text of only spaces or new lines comes from the user's replacements.
         if text:
+            # Saved before pasting, so a failed paste can still be recovered with mustamli last.
+            self.last_text = text
             self.output(text, self.settings)
         else:
             self.notifier.show(*notify.NOTHING_HEARD)

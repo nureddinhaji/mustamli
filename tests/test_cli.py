@@ -154,6 +154,14 @@ def test_control_reports_a_failed_command(monkeypatch, runtime):
     assert cli.main(['cancel']) == 1
 
 
+def test_last_is_sent_to_the_daemon(monkeypatch, runtime, capsys):
+    sent = []
+    monkeypatch.setattr(cli, 'send', lambda command: sent.append(command) or 'pasting')
+    assert cli.main(['last']) == 0
+    assert sent == ['last']
+    assert capsys.readouterr().out == 'pasting\n'
+
+
 def test_control_without_a_daemon(runtime, capsys):
     assert cli.main(['status']) == 0
     assert capsys.readouterr().out == 'not running\n'
