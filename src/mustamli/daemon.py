@@ -14,6 +14,7 @@ from .notify import Notifier
 from .output import paste
 from .paths import runtime_dir
 from .recorder import Recorder
+from .text import process
 
 MISSING_MODEL_EXIT = 2
 logger = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ class Daemon:
                 text = ''
         finally:
             self.recording_path.unlink(missing_ok=True)
+        text = process(text, self.settings)
         if text:
             self.paste(text)
             self.notifier.show(notify.DONE_TITLE, text, 3000)

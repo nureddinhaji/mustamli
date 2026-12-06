@@ -38,6 +38,10 @@ def test_setting_is_read(tmp_path):
     assert load(write(tmp_path, '[recording]\nmax_seconds = 1200\n')) == Config(max_seconds=1200)
 
 
+def test_arabic_digits_setting_is_read(tmp_path):
+    assert load(write(tmp_path, '[text]\narabic_digits = true\n')) == Config(arabic_digits=True)
+
+
 @pytest.mark.parametrize(
     ('text', 'message'),
     [
@@ -57,6 +61,7 @@ def test_setting_is_read(tmp_path):
         ('recording = 5\n', r'\[recording\] must be a section header, not a value'),
         ('[[recording]]\n', r'\[recording\] must be a section header, not a value'),
         ('[recording\n', r'config\.toml: .*line 1'),
+        ('[text]\narabic_digits = 1\n', r'\[text\] arabic_digits must be true or false'),
     ],
 )
 def test_invalid_settings_name_the_problem(tmp_path, text, message):

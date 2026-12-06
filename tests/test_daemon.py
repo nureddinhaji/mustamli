@@ -329,3 +329,13 @@ def test_settings_are_read_at_each_recording_start(tmp_path):
     assert recorder.started_with == [60, 20]
     assert pasted == ['نص', 'نص']
     assert titles(instance).count(notify.AUTO_STOPPED[0]) == 2
+
+
+def test_text_settings_are_applied_before_pasting(tmp_path):
+    settings = Config(arabic_digits=True)
+    instance, pasted, _ = make_daemon(tmp_path, FakeModel(text='عندي 3 كتب'), load_config=lambda: settings)
+    instance.handle('toggle')
+    instance.handle('toggle')
+    instance.tick()
+    assert pasted == ['عندي ٣ كتب']
+    assert instance.notifier.shown[-1][:2] == (notify.DONE_TITLE, 'عندي ٣ كتب')

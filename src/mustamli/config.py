@@ -6,9 +6,10 @@ from platformdirs import user_config_path
 
 SECTIONS = {
     'recording': {'max_seconds': int},
+    'text': {'arabic_digits': bool},
 }
 RANGES = {'max_seconds': (10, 1200)}
-TYPE_NAMES = {int: 'a whole number'}
+TYPE_NAMES = {int: 'a whole number', bool: 'true or false'}
 # Section headers stay uncommented, so uncommenting one setting is enough to change it.
 TEMPLATE = """\
 ## mustamli settings. To change a setting, remove the "# " at the start of its line.
@@ -16,12 +17,16 @@ TEMPLATE = """\
 
 [recording]
 # max_seconds = 300        # stop by itself after this many seconds, 10 to 1200
+
+[text]
+# arabic_digits = false    # write 1452 as ١٤٥٢ and 3.5 as ٣٫٥
 """
 
 
 @dataclass(frozen=True)
 class Config:
     max_seconds: int = 300
+    arabic_digits: bool = False
 
 
 class ConfigError(ValueError):
