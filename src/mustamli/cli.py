@@ -211,6 +211,7 @@ def build_parser():
     commands.add_parser('devices', help='list the microphones that can be set in the settings file')
     shortcut_parser = commands.add_parser('shortcut', help='show the dictation shortcut, or change it (Cinnamon)')
     shortcut_parser.add_argument('accelerator', nargs='?', metavar='ACCEL', help="new shortcut, e.g. '<Control><Alt>d'")
+    commands.add_parser('doctor', help='check everything mustamli needs, without recording')
     commands.add_parser('uninstall', help='remove the shortcut, autostart and daemon before uninstalling')
     # Without help= the command is left out of --help; help=argparse.SUPPRESS would print '==SUPPRESS=='.
     commands.add_parser('daemon')
@@ -232,6 +233,10 @@ def main(argv=None):
         from .setup import shortcut
 
         return shortcut(args.accelerator)
+    if args.command == 'doctor':
+        from .doctor import main as run_doctor
+
+        return run_doctor()
     try:
         if args.command == 'toggle':
             return toggle()

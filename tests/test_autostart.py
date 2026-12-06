@@ -1,5 +1,6 @@
 import configparser
 import shlex
+import sys
 
 import pytest
 
@@ -77,3 +78,11 @@ def test_unreadable_entry_counts_as_on(content):
     path.parent.mkdir()
     path.write_bytes(content)
     assert autostart.is_enabled()
+
+
+def test_missing_program_names_a_python_that_is_gone(tmp_path):
+    assert autostart.missing_program() is None
+    autostart.enable(sys.executable)
+    assert autostart.missing_program() is None
+    autostart.enable(str(tmp_path / 'gone' / 'python3'))
+    assert autostart.missing_program() == str(tmp_path / 'gone' / 'python3')

@@ -108,10 +108,15 @@ def refuse_conflict(shortcut, entries, run):
     return owner is not None
 
 
-def current_binding(run=gsettings):
+def current_entry(run=gsettings):
     entries = custom_entries(parse(run('get', KEYBINDINGS, 'custom-list')), run)
     slot = our_slot(entries)
-    return None if slot is None else entries[slot]['binding']
+    return None if slot is None else entries[slot]
+
+
+def current_binding(run=gsettings):
+    entry = current_entry(run)
+    return None if entry is None else entry['binding']
 
 
 def add_slot(command, shortcut, custom_list, entries, run):

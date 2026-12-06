@@ -1,5 +1,6 @@
 import configparser
 import re
+import shutil
 
 from platformdirs import user_config_path
 
@@ -35,21 +36,32 @@ def disable():
     desktop_file().unlink(missing_ok=True)
 
 
-def is_enabled():
+def read_entry():
     path = desktop_file()
     if not path.exists():
-        return False
-    # Startup Applications switches an entry off by rewriting the file, not by deleting it.
+        return None
     entry = configparser.ConfigParser(interpolation=None, strict=False)
     # Read like Cinnamon reads it through GLib: keys are case-sensitive, and only true or 1 counts as true.
     entry.optionxform = str
     try:
         entry.read(path, encoding='utf-8')
     except (configparser.Error, UnicodeDecodeError):
-        # A hand-edited file that cannot be parsed may still start, so it is not reported as off.
-        return True
-    section = entry['Desktop Entry'] if entry.has_section('Desktop Entry') else {}
-    # Cinnamon starts the entry only if this key is absent or true; Hidden is ignored unless it is true.
+        # A hand-edited file that cannot be parsed may still start, so it is read as having no keys.
+        return {}
+    return dict(entry['Desktop Entry']) if entry.has_section('Desktop Entry') else {}
+
+
+def is_enabled():
+    section = read_entry()
+    if section is None:
+        return False
+    # Startup Applications switches an entry off by rewriting it; Cinnamon starts it only if this key is absent, true or 1.
     switched_off = section.get('X-GNOME-Autostart-enabled', 'true') not in ('true', '1')
     hidden = section.get('Hidden') in ('true', '1')
     return not (switched_off or hidden)
+
+
+def missing_program():
+    # Cinnamon skips an entry whose TryExec is gone, as after reinstalling mustamli with another tool.
+    program = (read_entry() or {}).get('TryExec')
+    return program if program and shutil.which(program) is None else None
