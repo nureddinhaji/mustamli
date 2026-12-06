@@ -1,6 +1,6 @@
 [project]
 name = 'mustamli'
-version = '0.1.0'
+version = "0.1.1"
 description = 'Offline Arabic voice dictation for the Linux desktop'
 readme = 'README.md'
 authors = [{ name = 'Nureddin Haji' }]
