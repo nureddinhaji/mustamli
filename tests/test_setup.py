@@ -1,20 +1,10 @@
-import ast
 import shlex
 
 import pytest
 
 from mustamli import setup
-from mustamli.setup import (
-    CUSTOM_SCHEMA,
-    KEYBINDINGS,
-    find_conflict,
-    free_slot,
-    list_literal,
-    literal,
-    normalize,
-    parse,
-    register_cinnamon,
-)
+from mustamli.gvariant import list_literal, literal, parse
+from mustamli.setup import CUSTOM_SCHEMA, KEYBINDINGS, find_conflict, free_slot, normalize, register_cinnamon
 
 COMMAND = shlex.join(['/home/user/my tools/python', '-m', 'mustamli', 'toggle'])
 
@@ -68,19 +58,6 @@ def test_free_slot_fills_gaps():
     assert free_slot([]) == 'custom0'
     assert free_slot(['custom0', 'custom2']) == 'custom1'
     assert free_slot(['__dummy__', 'custom0']) == 'custom1'
-
-
-def test_parse_gsettings_values():
-    assert parse('@as []') == []
-    assert parse("['custom0']") == ['custom0']
-    assert parse("'إملاء'") == 'إملاء'
-    assert parse('"it\'s"') == "it's"
-
-
-@pytest.mark.parametrize('text', ["it's", 'back\\slash', 'مُستملي', "/a b/py -m 'x'"])
-def test_literal_round_trips(text):
-    assert ast.literal_eval(literal(text)) == text
-    assert ast.literal_eval(list_literal([text, 'b'])) == [text, 'b']
 
 
 def test_register_appends_a_new_slot():
@@ -137,20 +114,32 @@ def test_wayland_is_rejected(monkeypatch):
     assert setup.main() == 1
 
 
-def test_old_notify_send_is_rejected(monkeypatch, capsys):
+def test_no_way_to_notify_is_rejected(monkeypatch, capsys):
     monkeypatch.setenv('XDG_SESSION_TYPE', 'x11')
     monkeypatch.setattr(setup.shutil, 'which', lambda tool: tool)
-    monkeypatch.setattr(setup, 'notify_send_can_replace', lambda: False)
+    monkeypatch.setattr(setup, 'detect_backend', lambda: None)
     monkeypatch.setattr(setup, 'Model', lambda *args: pytest.fail('must stop before the download'))
     assert setup.main() == 1
-    assert '0.7.10' in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert error.startswith('mustamli: notifications need')
+    assert '0.7.10' in error
+    assert 'libglib2.0-bin' in error
+
+
+def test_old_notify_send_is_accepted_with_gdbus(monkeypatch):
+    monkeypatch.setenv('XDG_SESSION_TYPE', 'x11')
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'XFCE')
+    monkeypatch.setattr(setup.shutil, 'which', lambda tool: tool)
+    monkeypatch.setattr(setup, 'detect_backend', lambda: 'gdbus')
+    monkeypatch.setattr(setup, 'Model', lambda name: None)
+    assert setup.main() == 0
 
 
 def test_setup_registers_the_shortcut_on_cinnamon(monkeypatch):
     monkeypatch.setenv('XDG_SESSION_TYPE', 'x11')
     monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
     monkeypatch.setattr(setup.shutil, 'which', lambda tool: tool)
-    monkeypatch.setattr(setup, 'notify_send_can_replace', lambda: True)
+    monkeypatch.setattr(setup, 'detect_backend', lambda: 'notify-send')
     monkeypatch.setattr(setup, 'Model', lambda name: None)
     registered = []
     monkeypatch.setattr(
@@ -162,6 +151,16 @@ def test_setup_registers_the_shortcut_on_cinnamon(monkeypatch):
 
 def test_missing_tools_are_listed_with_packages(monkeypatch, capsys):
     monkeypatch.setenv('XDG_SESSION_TYPE', 'x11')
-    monkeypatch.setattr(setup.shutil, 'which', lambda tool: None if tool in ('xclip', 'notify-send') else tool)
+    monkeypatch.setattr(setup.shutil, 'which', lambda tool: None if tool in ('xclip', 'xdotool') else tool)
     assert setup.main() == 1
-    assert 'sudo apt install xclip libnotify-bin' in capsys.readouterr().out
+    assert 'sudo apt install xclip xdotool' in capsys.readouterr().out
+
+
+def test_gdbus_alone_is_enough_for_setup(monkeypatch):
+    monkeypatch.setenv('XDG_SESSION_TYPE', 'x11')
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
+    monkeypatch.setattr(setup.shutil, 'which', lambda tool: None if tool == 'notify-send' else tool)
+    monkeypatch.setattr(setup, 'detect_backend', lambda: 'gdbus')
+    monkeypatch.setattr(setup, 'Model', lambda name: None)
+    monkeypatch.setattr(setup, 'register_cinnamon', lambda command, shortcut: 0)
+    assert setup.main() == 0

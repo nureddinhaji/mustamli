@@ -1,4 +1,3 @@
-import ast
 import os
 import re
 import shlex
@@ -8,7 +7,11 @@ import sys
 
 from tinyasr import Model
 
-TOOLS = {'arecord': 'alsa-utils', 'xclip': 'xclip', 'xdotool': 'xdotool', 'notify-send': 'libnotify-bin'}
+from .gvariant import list_literal, literal, parse
+from .notify import detect_backend
+
+# Notifications are checked apart: either notify-send or gdbus will do.
+TOOLS = {'arecord': 'alsa-utils', 'xclip': 'xclip', 'xdotool': 'xdotool'}
 NAME = 'مُستملي'
 DEFAULT_SHORTCUT = '<Control><Alt>space'
 EXAMPLE = "mustamli setup --shortcut '<Control><Alt>d'"
@@ -29,18 +32,6 @@ MODIFIER_ALIASES = {
 
 def gsettings(*args):
     return subprocess.run(['gsettings', *args], capture_output=True, text=True, check=True).stdout.strip()
-
-
-def parse(value):
-    return ast.literal_eval(value.removeprefix('@as '))
-
-
-def literal(text):
-    return "'" + text.replace('\\', '\\\\').replace("'", "\\'") + "'"
-
-
-def list_literal(items):
-    return '[' + ', '.join(map(literal, items)) + ']'
 
 
 def normalize(accelerator):
@@ -108,12 +99,6 @@ def register_cinnamon(command, shortcut, run=gsettings):
     return 0
 
 
-def notify_send_can_replace():
-    # -r arrived in libnotify 0.7.10; Ubuntu 22.04 and Mint 21 ship 0.7.9, where every notification would fail.
-    help_text = subprocess.run(['notify-send', '--help'], check=False, capture_output=True, text=True).stdout
-    return '--replace-id' in help_text
-
-
 def print_manual_shortcut(command):
     print('Add a custom keyboard shortcut in your desktop settings that runs:')
     print(f'  {command}')
@@ -134,9 +119,9 @@ def main(shortcut=None):
         print(f'On Debian, Ubuntu or Linux Mint: sudo apt install {" ".join(TOOLS[tool] for tool in missing)}')
         print('On other distributions, install the packages that provide these commands.')
         return 1
-    if not notify_send_can_replace():
-        print('notify-send is too old: mustamli needs libnotify 0.7.10 or newer.', file=sys.stderr)
-        print('Debian 12, Ubuntu 24.04, Linux Mint 22 and newer have it.', file=sys.stderr)
+    if detect_backend() is None:
+        print('mustamli: notifications need notify-send from libnotify 0.7.10 or newer, or gdbus.', file=sys.stderr)
+        print('On Debian, Ubuntu or Linux Mint: sudo apt install libnotify-bin libglib2.0-bin', file=sys.stderr)
         return 1
     print('Downloading the Arabic model (about 33 MB) if needed...')
     try:
