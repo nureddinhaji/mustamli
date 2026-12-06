@@ -181,6 +181,7 @@ def test_change_to_a_key_used_elsewhere_writes_nothing(capsys):
         (OLD_COMMAND, True),
         ('/home/user/.local/bin/mustamli toggle', True),
         ('env LANG=C /x/python -m mustamli toggle', True),
+        ('/x/python -P -m mustamli toggle', True),
         ('mustamli toggle', True),
         ('/opt/notmustamli toggle', False),
         ("bash -c 'mustamli toggle'", False),
@@ -321,7 +322,7 @@ def test_setup_registers_the_shortcut_on_cinnamon(monkeypatch):
         setup, 'register_cinnamon', lambda command, shortcut: registered.append((command, shortcut)) or 0
     )
     assert setup.main('<Control><Alt>d') == 0
-    assert registered == [(shlex.join([setup.sys.executable, '-m', 'mustamli', 'toggle']), '<Control><Alt>d')]
+    assert registered == [(shlex.join([setup.sys.executable, '-P', '-m', 'mustamli', 'toggle']), '<Control><Alt>d')]
 
 
 def test_missing_tools_are_listed_with_packages(monkeypatch, capsys):

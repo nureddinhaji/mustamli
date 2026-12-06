@@ -193,7 +193,8 @@ def remove_cinnamon(run=gsettings):
 
 
 def toggle_command():
-    return shlex.join([sys.executable, '-m', 'mustamli', 'toggle'])
+    # -P: shortcuts run in the home folder, where a stray mustamli.py would otherwise be imported instead.
+    return shlex.join([sys.executable, '-P', '-m', 'mustamli', 'toggle'])
 
 
 def is_cinnamon():
