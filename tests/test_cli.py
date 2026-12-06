@@ -182,6 +182,91 @@ def test_autostart_on_reports_an_unsafe_path(tmp_path, monkeypatch, capsys):
     assert 'spaces or symbols' in capsys.readouterr().err
 
 
+real_send = cli.send
+
+
+@pytest.fixture
+def uninstalling(tmp_path, monkeypatch):
+    from mustamli import autostart, setup
+
+    for name in ('CONFIG', 'CACHE', 'STATE'):
+        monkeypatch.setenv(f'XDG_{name}_HOME', str(tmp_path / name.lower()))
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
+    monkeypatch.setattr(cli.sys, 'prefix', str(tmp_path))
+    autostart.enable('/usr/bin/python3')
+    steps = []
+    monkeypatch.setattr(cli, 'send', lambda command: steps.append(command) or 'stopping')
+    monkeypatch.setattr(setup, 'remove_cinnamon', lambda: steps.append('shortcut') or True)
+    return steps
+
+
+def test_uninstall_removes_what_mustamli_added(tmp_path, uninstalling, capsys):
+    (tmp_path / 'uv-receipt.toml').touch()
+    assert cli.main(['uninstall']) == 0
+    assert uninstalling == ['shortcut', 'stop']
+    assert not (tmp_path / 'config' / 'autostart' / 'mustamli.desktop').exists()
+    out = capsys.readouterr().out
+    assert 'Shortcut: removed\nAutostart: off\nDaemon: stopping\n' in out
+    assert f'settings: {tmp_path}/config/mustamli/config.toml' in out
+    assert f'log: {tmp_path}/state/mustamli\n' in out
+    assert f'model, shared with other TinyASR programs: {tmp_path}/cache/tinyasr\n' in out
+    assert not (tmp_path / 'state').exists()
+    assert out.endswith('To remove mustamli itself, run: uv tool uninstall mustamli\n')
+
+
+def test_uninstall_keeps_going_after_failures(tmp_path, uninstalling, monkeypatch, capsys):
+    from mustamli import setup
+
+    def no_gsettings():
+        raise FileNotFoundError(2, 'No such file or directory', 'gsettings')
+
+    monkeypatch.setattr(cli, 'send', real_send)
+    monkeypatch.delenv('XDG_RUNTIME_DIR', raising=False)
+    monkeypatch.setattr(setup, 'remove_cinnamon', no_gsettings)
+    assert cli.main(['uninstall']) == 1
+    assert not (tmp_path / 'config' / 'autostart' / 'mustamli.desktop').exists()
+    captured = capsys.readouterr()
+    assert "mustamli: could not remove the shortcut: [Errno 2] No such file or directory: 'gsettings'" in captured.err
+    assert 'mustamli: could not stop the daemon: XDG_RUNTIME_DIR is not set' in captured.err
+    assert 'To remove mustamli itself' in captured.out
+
+
+def test_uninstall_goes_on_when_autostart_cannot_be_removed(uninstalling, monkeypatch, capsys):
+    from mustamli import autostart
+
+    def read_only():
+        raise PermissionError(13, 'Permission denied', 'mustamli.desktop')
+
+    monkeypatch.setattr(autostart, 'disable', read_only)
+    assert cli.main(['uninstall']) == 1
+    assert uninstalling[-1] == 'stop'
+    captured = capsys.readouterr()
+    assert 'mustamli: could not turn autostart off: [Errno 13] Permission denied' in captured.err
+    assert 'To remove mustamli itself' in captured.out
+
+
+def test_uninstall_elsewhere_leaves_the_shortcut_to_the_user(uninstalling, monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'GNOME')
+    assert cli.main(['uninstall']) == 0
+    assert uninstalling == ['stop']
+    assert 'remove the one you added in your keyboard settings' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ('marker', 'command'),
+    [
+        ('uv-receipt.toml', 'uv tool uninstall mustamli'),
+        ('pipx_metadata.json', 'pipx uninstall mustamli'),
+        (None, 'pip uninstall mustamli   (or uv tool uninstall / pipx uninstall, whichever installed it)'),
+    ],
+)
+def test_uninstall_command_follows_the_installer(tmp_path, monkeypatch, marker, command):
+    monkeypatch.setattr(cli.sys, 'prefix', str(tmp_path))
+    if marker:
+        (tmp_path / marker).touch()
+    assert cli.uninstall_command() == command
+
+
 def test_control_reports_a_failed_command(monkeypatch, runtime):
     monkeypatch.setattr(cli, 'send', lambda command: 'error')
     assert cli.main(['cancel']) == 1

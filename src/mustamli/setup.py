@@ -156,6 +156,19 @@ def register_cinnamon(command, shortcut, run=gsettings):
     return update_slot(command, shortcut, slot, custom_list, entries, run)
 
 
+def remove_cinnamon(run=gsettings):
+    custom_list = parse(run('get', KEYBINDINGS, 'custom-list'))
+    ours = [slot for slot, entry in custom_entries(custom_list, run).items() if is_ours(entry['command'])]
+    if not ours:
+        return False
+    # Unlisting first is the change Cinnamon reacts to, so the key stops before the slot is cleared.
+    run('set', KEYBINDINGS, 'custom-list', list_literal([slot for slot in custom_list if slot not in ours]))
+    for slot in ours:
+        for key in ('name', 'command', 'binding'):
+            run('reset', CUSTOM_SCHEMA.format(slot), key)
+    return True
+
+
 def toggle_command():
     return shlex.join([sys.executable, '-m', 'mustamli', 'toggle'])
 

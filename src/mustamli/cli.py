@@ -3,6 +3,7 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from . import notify
 from .notify import Notifier
@@ -111,6 +112,54 @@ def show_autostart(state):
     return 0
 
 
+def uninstall_command():
+    # The package cannot remove the environment it runs from, so the right command is only printed.
+    prefix = Path(sys.prefix)
+    if (prefix / 'uv-receipt.toml').exists():
+        return 'uv tool uninstall mustamli'
+    if (prefix / 'pipx_metadata.json').exists():
+        return 'pipx uninstall mustamli'
+    return 'pip uninstall mustamli   (or uv tool uninstall / pipx uninstall, whichever installed it)'
+
+
+def uninstall():
+    from platformdirs import user_cache_path, user_state_path
+
+    from . import autostart, config
+    from .setup import is_cinnamon, remove_cinnamon
+
+    code = 0
+    # Each step runs even if an earlier one failed, so one problem never leaves the rest behind.
+    # The daemon goes last: a shortcut press or login in between would only start it again.
+    if is_cinnamon():
+        try:
+            print('Shortcut: removed' if remove_cinnamon() else 'Shortcut: none found')
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f'mustamli: could not remove the shortcut: {error}', file=sys.stderr)
+            code = 1
+    else:
+        print('Shortcut: remove the one you added in your keyboard settings')
+    try:
+        autostart.disable()
+        print('Autostart: off')
+    except OSError as error:
+        print(f'mustamli: could not turn autostart off: {error}', file=sys.stderr)
+        code = 1
+    try:
+        print(f'Daemon: {send("stop") or "not running"}')
+    except (OSError, SystemExit) as error:
+        # runtime_dir() exits when XDG_RUNTIME_DIR is unset, as over ssh.
+        print(f'mustamli: could not stop the daemon: {error}', file=sys.stderr)
+        code = 1
+    print('Kept, delete them yourself if no longer needed:')
+    print(f'  settings: {config.config_path()}')
+    # Not log_file(): it would create the folder again while uninstalling.
+    print(f'  log: {user_state_path("mustamli")}')
+    print(f'  model, shared with other TinyASR programs: {user_cache_path("tinyasr")}')
+    print(f'To remove mustamli itself, run: {uninstall_command()}')
+    return code
+
+
 def show_devices():
     from .recorder import sources
 
@@ -149,6 +198,7 @@ def build_parser():
     commands.add_parser('devices', help='list the microphones that can be set in the settings file')
     shortcut_parser = commands.add_parser('shortcut', help='show the dictation shortcut, or change it (Cinnamon)')
     shortcut_parser.add_argument('accelerator', nargs='?', metavar='ACCEL', help="new shortcut, e.g. '<Control><Alt>d'")
+    commands.add_parser('uninstall', help='remove the shortcut, autostart and daemon before uninstalling')
     # Without help= the command is left out of --help; help=argparse.SUPPRESS would print '==SUPPRESS=='.
     commands.add_parser('daemon')
     return parser
@@ -176,6 +226,8 @@ def main(argv=None):
             return send_or_spawn('status')
         if args.command == 'autostart':
             return show_autostart(args.state)
+        if args.command == 'uninstall':
+            return uninstall()
         if args.command == 'config':
             return show_config()
         if args.command == 'devices':

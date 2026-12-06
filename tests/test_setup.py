@@ -13,6 +13,7 @@ from mustamli.setup import (
     is_ours,
     normalize,
     register_cinnamon,
+    remove_cinnamon,
 )
 
 COMMAND = shlex.join(['/home/user/my tools/python', '-m', 'mustamli', 'toggle'])
@@ -28,6 +29,7 @@ class FakeGsettings:
             self.values[(schema, 'binding')] = list_literal(binding) if binding else '@as []'
         self.system = system
         self.writes = []
+        self.actions = []
 
     def __call__(self, action, schema, key=None, value=None):
         if action == 'list-recursively':
@@ -35,6 +37,10 @@ class FakeGsettings:
         if action == 'get':
             default = '@as []' if key == 'binding' else "''"
             return self.values.get((schema, key), default)
+        self.actions.append((action, schema, key))
+        if action == 'reset':
+            self.values.pop((schema, key), None)
+            return ''
         self.writes.append((schema, key))
         self.values[(schema, key)] = value
         return ''
@@ -185,6 +191,31 @@ def test_change_to_a_key_used_elsewhere_writes_nothing(capsys):
 )
 def test_is_ours(command, ours):
     assert is_ours(command) is ours
+
+
+def test_remove_unlists_every_entry_of_ours_before_clearing_it():
+    custom = {
+        'custom0': ('مُستملي', OLD_COMMAND, ['<Control><Alt>space']),
+        'custom1': ('other', '/bin/true', ['<Super>t']),
+        'custom2': ('مُستملي', COMMAND, ['<Control><Alt>d']),
+    }
+    run = FakeGsettings(['custom0', '__dummy__', 'custom1', 'custom2'], custom, SYSTEM)
+    assert remove_cinnamon(run)
+    assert run.get(KEYBINDINGS, 'custom-list') == ['__dummy__', 'custom1']
+    assert run.actions[0] == ('set', KEYBINDINGS, 'custom-list')
+    assert run.actions[1:] == [
+        ('reset', CUSTOM_SCHEMA.format(slot), key)
+        for slot in ('custom0', 'custom2')
+        for key in ('name', 'command', 'binding')
+    ]
+    assert run.get(CUSTOM_SCHEMA.format('custom1'), 'command') == '/bin/true'
+    assert current_binding(run) is None
+
+
+def test_remove_without_an_entry_changes_nothing():
+    run = FakeGsettings(['custom1'], {'custom1': ('other', '/bin/true', ['<Super>t'])}, SYSTEM)
+    assert not remove_cinnamon(run)
+    assert run.actions == []
 
 
 def test_current_binding():
