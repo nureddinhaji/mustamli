@@ -56,10 +56,11 @@ class Daemon:
                 self.finish_requested = True
                 return 'transcribing'
             settings = self.load_config()
+            microphone = self.recorder.resolve_microphone(settings.microphone)
             # Played before arecord starts, so the tone never ends up in the recording.
             if settings.sounds:
                 self.play_tone('start')
-            self.recorder.start(self.recording_path, settings.max_seconds)
+            self.recorder.start(self.recording_path, settings.max_seconds, microphone)
             self.settings = settings
             self.recording = True
             self.started_at = self.clock()

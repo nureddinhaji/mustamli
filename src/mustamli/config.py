@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from platformdirs import user_config_path
 
 SECTIONS = {
-    'recording': {'max_seconds': int, 'sounds': bool},
+    'recording': {'max_seconds': int, 'microphone': str, 'sounds': bool},
     'output': {'mode': str, 'restore_clipboard': bool},
     'text': {'arabic_digits': bool, 'replacements': dict},
 }
@@ -19,7 +19,8 @@ TEMPLATE = """\
 
 [recording]
 # max_seconds = 300        # stop by itself after this many seconds, 10 to 1200
-# sounds = false            # a short tone when recording starts and stops
+# microphone = ""          # a name from: mustamli devices; empty means the system default
+# sounds = false           # a short tone when recording starts and stops
 
 [output]
 # mode = "paste"             # "paste" at the cursor, or "clipboard" to only copy the text
@@ -37,6 +38,7 @@ TEMPLATE = """\
 @dataclass(frozen=True)
 class Config:
     max_seconds: int = 300
+    microphone: str = ''
     sounds: bool = False
     mode: str = 'paste'
     restore_clipboard: bool = False

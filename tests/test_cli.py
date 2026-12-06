@@ -162,6 +162,30 @@ def test_last_is_sent_to_the_daemon(monkeypatch, runtime, capsys):
     assert capsys.readouterr().out == 'pasting\n'
 
 
+def test_devices_lists_names_in_a_column(monkeypatch, capsys):
+    listed = [('alsa_input.usb-mic', 'USB Microphone'), ('alsa_input.pci.analog-stereo.7', 'Built-in Audio')]
+    monkeypatch.setattr('mustamli.recorder.sources', lambda: listed)
+    assert cli.main(['devices']) == 0
+    assert capsys.readouterr().out == (
+        'alsa_input.usb-mic              USB Microphone\nalsa_input.pci.analog-stereo.7  Built-in Audio\n'
+    )
+
+
+def test_devices_reports_a_missing_pactl(monkeypatch, capsys):
+    def missing():
+        raise RuntimeError('choosing a microphone needs pactl (package pulseaudio-utils)')
+
+    monkeypatch.setattr('mustamli.recorder.sources', missing)
+    assert cli.main(['devices']) == 1
+    assert capsys.readouterr().err == 'mustamli: choosing a microphone needs pactl (package pulseaudio-utils)\n'
+
+
+def test_devices_reports_no_microphones(monkeypatch, capsys):
+    monkeypatch.setattr('mustamli.recorder.sources', list)
+    assert cli.main(['devices']) == 1
+    assert capsys.readouterr().err == 'mustamli: no microphones found\n'
+
+
 def test_control_without_a_daemon(runtime, capsys):
     assert cli.main(['status']) == 0
     assert capsys.readouterr().out == 'not running\n'

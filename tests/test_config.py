@@ -42,8 +42,9 @@ def test_replacement_phrase_spaces_are_normalized(tmp_path):
     assert load(path).replacements == (('سطر جديد', '\n'),)
 
 
-def test_sounds_setting_is_read(tmp_path):
-    assert load(write(tmp_path, '[recording]\nsounds = true\n')) == Config(sounds=True)
+def test_recording_settings_are_read(tmp_path):
+    path = write(tmp_path, '[recording]\nmicrophone = "alsa_input.usb"\nsounds = true\n')
+    assert load(path) == Config(microphone='alsa_input.usb', sounds=True)
 
 
 def test_output_settings_are_read(tmp_path):
@@ -64,6 +65,7 @@ def test_text_settings_are_read_in_order(tmp_path):
         ('[recording]\nmax_seconds = true\n', 'max_seconds must be a whole number'),
         ('[recording]\nmax_seconds = 60.0\n', 'max_seconds must be a whole number'),
         ('[recording]\nmax_seconds = "60"\n', 'max_seconds must be a whole number'),
+        ('[recording]\nmicrophone = 2\n', r'\[recording\] microphone must be text in quotes'),
         ('[recording]\nsounds = "on"\n', r'\[recording\] sounds must be true or false'),
         (
             '[recording]\nmax_second = 60\n',

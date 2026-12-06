@@ -17,9 +17,17 @@ class FakeRecorder:
         self.running = False
         self.stop_message = ''
         self.started_with = []
+        self.microphones = []
 
-    def start(self, path, max_seconds):
+    @staticmethod
+    def resolve_microphone(microphone):
+        if microphone == 'missing':
+            raise RuntimeError('microphone "missing" not found; run: mustamli devices')
+        return f'{microphone}.2' if microphone else ''
+
+    def start(self, path, max_seconds, microphone=''):
         self.started_with.append(max_seconds)
+        self.microphones.append(microphone)
         if self.start_error:
             raise self.start_error
         path.write_bytes(b'RIFF')
@@ -358,9 +366,9 @@ class LoggingRecorder(FakeRecorder):
         super().__init__()
         self.events = events
 
-    def start(self, path, max_seconds):
+    def start(self, path, max_seconds, microphone=''):
         self.events.append('record')
-        super().start(path, max_seconds)
+        super().start(path, max_seconds, microphone)
 
     def stop(self):
         if self.running:
@@ -427,6 +435,33 @@ def test_stop_tone_follows_the_settings_the_recording_started_with(tmp_path):
     instance.tick()
     assert events.count('stop tone, not waited') == 1
     assert events[-3:] == ['record', 'stop recording', 'transcribe']
+
+
+def test_recording_uses_the_current_name_of_the_microphone(tmp_path):
+    settings = iter([Config(microphone='alsa_input.usb'), Config()])
+    recorder = FakeRecorder()
+    instance, _, _ = make_daemon(tmp_path, recorder=recorder, load_config=lambda: next(settings))
+    instance.handle('toggle')
+    instance.handle('cancel')
+    instance.handle('toggle')
+    assert recorder.microphones == ['alsa_input.usb.2', '']
+
+
+def test_unknown_microphone_refuses_to_record_without_a_tone(tmp_path):
+    events = []
+    recorder = LoggingRecorder(events)
+    instance, _, _ = make_daemon(
+        tmp_path,
+        recorder=recorder,
+        load_config=lambda: Config(microphone='missing', sounds=True),
+        play_tone=lambda name: events.append(f'{name} tone'),
+    )
+    assert instance.guarded(instance.handle, 'toggle') is None
+    assert events == []
+    assert [str(error) for error in instance.notifier.errors] == [
+        'microphone "missing" not found; run: mustamli devices'
+    ]
+    assert instance.handle('status') == 'idle'
 
 
 def test_no_tones_unless_turned_on(tmp_path):

@@ -91,6 +91,23 @@ def show_config():
     return 0
 
 
+def show_devices():
+    from .recorder import sources
+
+    try:
+        microphones = sources()
+    except RuntimeError as error:
+        print(f'mustamli: {error}', file=sys.stderr)
+        return 1
+    if not microphones:
+        print('mustamli: no microphones found', file=sys.stderr)
+        return 1
+    width = max(len(name) for name, _ in microphones)
+    for name, description in microphones:
+        print(f'{name:{width}}  {description}')
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog='mustamli', description='Offline Arabic voice dictation for the Linux desktop.'
@@ -104,6 +121,7 @@ def build_parser():
     commands.add_parser('status', help='show whether dictation is recording')
     commands.add_parser('stop', help='stop the background daemon')
     commands.add_parser('config', help='create the settings file if needed, show its path and check it')
+    commands.add_parser('devices', help='list the microphones that can be set in the settings file')
     # Without help= the command is left out of --help; help=argparse.SUPPRESS would print '==SUPPRESS=='.
     commands.add_parser('daemon')
     return parser
@@ -125,6 +143,8 @@ def main(argv=None):
             return toggle()
         if args.command == 'config':
             return show_config()
+        if args.command == 'devices':
+            return show_devices()
         return control(args.command)
     except OSError as error:
         print(f'mustamli: {error}', file=sys.stderr)
