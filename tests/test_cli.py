@@ -317,10 +317,20 @@ def test_daemon_command_is_hidden_from_help(capsys):
     assert 'daemon' not in listed
 
 
-def test_shortcut_path_does_not_load_tinyasr_or_the_settings(runtime):
-    code = 'import sys, mustamli.cli as c; c.main(["status"]); print({"tinyasr", "tomllib"} & set(sys.modules))'
+def test_shortcut_path_does_not_load_tinyasr_the_settings_or_the_version(runtime):
+    heavy = '{"tinyasr", "tomllib", "importlib.metadata"}'
+    code = f'import sys, mustamli.cli as c; c.main(["status"]); print({heavy} & set(sys.modules))'
     result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
     assert result.stdout.splitlines()[-1] == 'set()'
+
+
+def test_version_is_printed_without_a_command(capsys):
+    from importlib.metadata import version
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(['--version'])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out == f'mustamli {version("mustamli")}\n'
 
 
 def test_config_creates_the_template_then_checks_it(tmp_path, monkeypatch, capsys):

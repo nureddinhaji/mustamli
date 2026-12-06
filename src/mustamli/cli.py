@@ -177,10 +177,23 @@ def show_devices():
     return 0
 
 
+class VersionAction(argparse.Action):
+    # argparse's own version action needs the string up front, and reading it costs every shortcut press.
+    def __init__(self, option_strings, dest, **kwargs):
+        super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, help='show the version and exit')
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from importlib.metadata import version
+
+        print(f'mustamli {version("mustamli")}')
+        parser.exit()
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog='mustamli', description='Offline Arabic voice dictation for the Linux desktop.'
     )
+    parser.add_argument('--version', action=VersionAction)
     commands = parser.add_subparsers(dest='command', required=True, metavar='command')
     setup_parser = commands.add_parser('setup', help='check the tools, download the model and add the shortcut')
     setup_parser.add_argument('--shortcut', metavar='ACCEL', help="shortcut to register, e.g. '<Control><Alt>d'")
