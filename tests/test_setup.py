@@ -255,7 +255,7 @@ def test_shortcut_command_reports_gsettings_errors(monkeypatch, capsys):
     monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'X-Cinnamon')
 
     def failing(*args):
-        raise setup.subprocess.CalledProcessError(1, ['gsettings'])
+        raise setup.GsettingsError('gsettings failed: No such schema')
 
     assert setup.shortcut(None, failing) == 1
     assert 'mustamli: could not change the shortcut' in capsys.readouterr().err
@@ -356,3 +356,12 @@ def test_gdbus_alone_is_enough_for_setup(monkeypatch):
 )
 def test_shortcut_pattern_accepts_only_modifiers_cinnamon_knows(accelerator, valid):
     assert bool(setup.SHORTCUT_PATTERN.fullmatch(accelerator)) is valid
+
+
+def test_gsettings_failure_carries_its_own_message(tmp_path, monkeypatch):
+    fake = tmp_path / 'gsettings'
+    fake.write_text("#!/bin/sh\necho 'No such schema “org.cinnamon”' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
+    with pytest.raises(setup.GsettingsError, match='gsettings failed: No such schema “org.cinnamon”'):
+        setup.gsettings('get', 'org.cinnamon', 'x')

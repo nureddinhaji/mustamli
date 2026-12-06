@@ -2,7 +2,6 @@ import os
 import platform
 import shlex
 import shutil
-import subprocess
 from importlib.metadata import version
 
 from tinyasr import Model
@@ -11,7 +10,7 @@ from . import autostart, config
 from .cli import send
 from .notify import detect_backend
 from .recorder import Recorder
-from .setup import TOOLS, current_entry, is_cinnamon, toggle_command
+from .setup import TOOLS, GsettingsError, current_entry, is_cinnamon, toggle_command
 
 OK, FAIL, INFO = '✓', '✗', '·'
 
@@ -73,7 +72,7 @@ def check_shortcut():
         return INFO, 'shortcut', f'add a keyboard shortcut in your desktop settings that runs: {toggle_command()}', None
     try:
         entry = current_entry()
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, GsettingsError) as error:
         return FAIL, 'shortcut', f'could not read it: {error}', 'check that gsettings works (package libglib2.0-bin)'
     if entry is None or not entry['binding']:
         return (

@@ -1,4 +1,3 @@
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -157,7 +156,7 @@ def test_information_lines_never_fail(healthy, monkeypatch, capsys):
 
 def test_unreadable_shortcut_is_a_problem(healthy, monkeypatch, capsys):
     def failing():
-        raise subprocess.CalledProcessError(1, ['gsettings'])
+        raise doctor.GsettingsError('gsettings failed: No such schema')
 
     monkeypatch.setattr(doctor, 'current_entry', failing)
     code, out = run(capsys)

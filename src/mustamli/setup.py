@@ -32,8 +32,16 @@ MODIFIER_ALIASES = {
 }
 
 
+class GsettingsError(Exception):
+    pass
+
+
 def gsettings(*args):
-    return subprocess.run(['gsettings', *args], capture_output=True, text=True, check=True).stdout.strip()
+    result = subprocess.run(['gsettings', *args], capture_output=True, text=True, check=False)
+    if result.returncode:
+        # CalledProcessError would hide gsettings' own message, such as a missing schema.
+        raise GsettingsError(f'gsettings failed: {result.stderr.strip() or f"exit code {result.returncode}"}')
+    return result.stdout.strip()
 
 
 def normalize(accelerator):
@@ -197,7 +205,7 @@ def shortcut(accelerator=None, run=gsettings):
             print(f'mustamli: invalid shortcut {accelerator!r}. Example: <Control><Alt>d', file=sys.stderr)
             return 1
         return register_cinnamon(None, accelerator, run)
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, GsettingsError) as error:
         print(f'mustamli: could not change the shortcut: {error}', file=sys.stderr)
         return 1
 
@@ -240,7 +248,7 @@ def main(shortcut=None):
         return 0
     try:
         return register_cinnamon(command, shortcut)
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, GsettingsError) as error:
         print(f'Could not add the shortcut automatically: {error}', file=sys.stderr)
         print_manual_shortcut(command)
         return 1

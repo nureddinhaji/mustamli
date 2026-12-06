@@ -126,7 +126,7 @@ def uninstall():
     from platformdirs import user_cache_path, user_state_path
 
     from . import autostart, config
-    from .setup import is_cinnamon, remove_cinnamon
+    from .setup import GsettingsError, is_cinnamon, remove_cinnamon
 
     code = 0
     # Each step runs even if an earlier one failed, so one problem never leaves the rest behind.
@@ -134,7 +134,7 @@ def uninstall():
     if is_cinnamon():
         try:
             print('Shortcut: removed' if remove_cinnamon() else 'Shortcut: none found')
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        except (OSError, ValueError, GsettingsError) as error:
             print(f'mustamli: could not remove the shortcut: {error}', file=sys.stderr)
             code = 1
     else:
