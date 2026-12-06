@@ -3,12 +3,11 @@ import time
 
 
 class Recorder:
-    def __init__(self, max_seconds):
-        # arecord's own limit also ends the recording if the daemon is killed with SIGKILL.
-        self.max_seconds = max_seconds
+    def __init__(self):
         self.process = None
 
-    def start(self, path):
+    def start(self, path, max_seconds):
+        # arecord's own limit, a little past the daemon's, also ends the recording if the daemon is killed with SIGKILL.
         self.process = subprocess.Popen(
             [
                 'arecord',
@@ -22,7 +21,7 @@ class Recorder:
                 '-t',
                 'wav',
                 '-d',
-                str(self.max_seconds),
+                str(max_seconds + 10),
                 str(path),
             ],
             stdin=subprocess.DEVNULL,

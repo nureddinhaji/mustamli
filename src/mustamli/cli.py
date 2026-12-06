@@ -77,6 +77,20 @@ def control(command):
     return report(reply)
 
 
+def show_config():
+    from . import config
+
+    path = config.config_path()
+    print(f'Created {path}' if config.write_template(path) else path)
+    try:
+        config.load(path)
+    except config.ConfigError as error:
+        print(f'mustamli: {error}', file=sys.stderr)
+        return 1
+    print('valid')
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog='mustamli', description='Offline Arabic voice dictation for the Linux desktop.'
@@ -88,6 +102,7 @@ def build_parser():
     commands.add_parser('cancel', help='stop dictation without pasting')
     commands.add_parser('status', help='show whether dictation is recording')
     commands.add_parser('stop', help='stop the background daemon')
+    commands.add_parser('config', help='create the settings file if needed, show its path and check it')
     # Without help= the command is left out of --help; help=argparse.SUPPRESS would print '==SUPPRESS=='.
     commands.add_parser('daemon')
     return parser
@@ -107,6 +122,8 @@ def main(argv=None):
     try:
         if args.command == 'toggle':
             return toggle()
+        if args.command == 'config':
+            return show_config()
         return control(args.command)
     except OSError as error:
         print(f'mustamli: {error}', file=sys.stderr)

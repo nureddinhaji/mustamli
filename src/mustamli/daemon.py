@@ -9,25 +9,26 @@ import time
 
 from tinyasr import Model
 
-from . import notify
+from . import config, notify
 from .notify import Notifier
 from .output import paste
 from .paths import runtime_dir
 from .recorder import Recorder
 
-MAX_RECORDING = 300
 MISSING_MODEL_EXIT = 2
 logger = logging.getLogger(__name__)
 
 
 class Daemon:
-    def __init__(self, model, recorder, notifier, paste, recording_path, clock=time.monotonic):
+    def __init__(self, model, recorder, notifier, paste, recording_path, clock=time.monotonic, load_config=config.load):
         self.model = model
         self.recorder = recorder
         self.notifier = notifier
         self.paste = paste
         self.recording_path = recording_path
         self.clock = clock
+        self.load_config = load_config
+        self.settings = config.Config()
         self.recording = False
         self.started_at = 0.0
         self.finish_requested = False
@@ -38,7 +39,9 @@ class Daemon:
             if self.recording:
                 self.finish_requested = True
                 return 'transcribing'
-            self.recorder.start(self.recording_path)
+            settings = self.load_config()
+            self.recorder.start(self.recording_path, settings.max_seconds)
+            self.settings = settings
             self.recording = True
             self.started_at = self.clock()
             self.notifier.show(*notify.RECORDING)
@@ -72,7 +75,7 @@ class Daemon:
             self.finish(notify.TRANSCRIBING)
         elif not self.recorder.is_running():
             self.notifier.error(RuntimeError(self.discard() or 'arecord stopped'))
-        elif self.clock() - self.started_at >= MAX_RECORDING:
+        elif self.clock() - self.started_at >= self.settings.max_seconds:
             self.finish(notify.AUTO_STOPPED)
 
     def finish(self, notice):
@@ -164,7 +167,7 @@ def main():
         return MISSING_MODEL_EXIT
     socket_path = directory / 'daemon.sock'
     recording_path = directory / 'recording.wav'
-    recorder = Recorder(MAX_RECORDING + 10)
+    recorder = Recorder()
     socket_path.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(socket_path))

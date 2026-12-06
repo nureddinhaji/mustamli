@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from mustamli import daemon, notify
-from mustamli.daemon import MAX_RECORDING, Daemon, acquire_lock
+from mustamli.config import Config, ConfigError
+from mustamli.daemon import Daemon, acquire_lock
 
 
 class FakeRecorder:
@@ -15,8 +16,10 @@ class FakeRecorder:
         self.start_error = start_error
         self.running = False
         self.stop_message = ''
+        self.started_with = []
 
-    def start(self, path):
+    def start(self, path, max_seconds):
+        self.started_with.append(max_seconds)
         if self.start_error:
             raise self.start_error
         path.write_bytes(b'RIFF')
@@ -63,11 +66,17 @@ class Clock:
         return self.now
 
 
-def make_daemon(tmp_path, model=None, recorder=None):
+def make_daemon(tmp_path, model=None, recorder=None, load_config=Config):
     pasted = []
     clock = Clock()
     instance = Daemon(
-        model or FakeModel(), recorder or FakeRecorder(), FakeNotifier(), pasted.append, tmp_path / 'r.wav', clock
+        model or FakeModel(),
+        recorder or FakeRecorder(),
+        FakeNotifier(),
+        pasted.append,
+        tmp_path / 'r.wav',
+        clock,
+        load_config,
     )
     return instance, pasted, clock
 
@@ -178,7 +187,7 @@ def test_cancel_after_stop_request_skips_transcription(tmp_path):
 def test_auto_stop_after_max_recording(tmp_path):
     instance, pasted, clock = make_daemon(tmp_path, FakeModel(text='نص'))
     instance.handle('toggle')
-    clock.now += MAX_RECORDING - 1
+    clock.now += Config().max_seconds - 1
     instance.tick()
     assert instance.handle('status') == 'recording'
     clock.now += 1
@@ -288,3 +297,35 @@ def test_command_from_a_client_that_left_is_dropped(tmp_path, short_dir):
         instance.respond(connection)
     assert instance.handle('status') == 'idle'
     assert instance.recorder.running is False
+
+
+def test_invalid_settings_refuse_to_record(tmp_path):
+    def broken():
+        raise ConfigError('config.toml: [recording] max_seconds must be from 10 to 1200')
+
+    recorder = FakeRecorder()
+    instance, _, _ = make_daemon(tmp_path, recorder=recorder, load_config=broken)
+    assert instance.guarded(instance.handle, 'toggle') is None
+    assert recorder.started_with == []
+    assert [str(error) for error in instance.notifier.errors] == [
+        'config.toml: [recording] max_seconds must be from 10 to 1200'
+    ]
+    assert instance.handle('status') == 'idle'
+
+
+def test_settings_are_read_at_each_recording_start(tmp_path):
+    settings = iter([Config(max_seconds=60), Config(max_seconds=20)])
+    recorder = FakeRecorder()
+    instance, pasted, clock = make_daemon(tmp_path, FakeModel(text='نص'), recorder, lambda: next(settings))
+    instance.handle('toggle')
+    clock.now += 60
+    instance.tick()
+    instance.handle('toggle')
+    clock.now += 19
+    instance.tick()
+    assert instance.handle('status') == 'recording'
+    clock.now += 1
+    instance.tick()
+    assert recorder.started_with == [60, 20]
+    assert pasted == ['نص', 'نص']
+    assert titles(instance).count(notify.AUTO_STOPPED[0]) == 2

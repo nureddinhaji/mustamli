@@ -167,7 +167,29 @@ def test_daemon_command_is_hidden_from_help(capsys):
     assert 'daemon' not in listed
 
 
-def test_shortcut_path_does_not_load_tinyasr(runtime):
-    code = 'import sys, mustamli.cli as c; c.main(["status"]); print("tinyasr" in sys.modules)'
+def test_shortcut_path_does_not_load_tinyasr_or_the_settings(runtime):
+    code = 'import sys, mustamli.cli as c; c.main(["status"]); print({"tinyasr", "tomllib"} & set(sys.modules))'
     result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
-    assert result.stdout.splitlines()[-1] == 'False'
+    assert result.stdout.splitlines()[-1] == 'set()'
+
+
+def test_config_creates_the_template_then_checks_it(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    path = tmp_path / 'mustamli' / 'config.toml'
+    assert cli.main(['config']) == 0
+    assert capsys.readouterr().out == f'Created {path}\nvalid\n'
+    assert path.exists()
+    assert cli.main(['config']) == 0
+    assert capsys.readouterr().out == f'{path}\nvalid\n'
+
+
+def test_config_reports_an_invalid_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    path = tmp_path / 'mustamli' / 'config.toml'
+    path.parent.mkdir()
+    path.write_text('[recording]\nmax_seconds = 5\n')
+    assert cli.main(['config']) == 1
+    output = capsys.readouterr()
+    assert output.out == f'{path}\n'
+    assert output.err.startswith('mustamli: config.toml: ')
+    assert 'max_seconds must be from 10 to 1200' in output.err
